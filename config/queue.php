@@ -29,6 +29,7 @@ return [
     */
 
     'connections' => [
+        'typebot' => ['driver' => 'database', 'table' => 'whatsapp_typebot_jobs', 'queue' => 'whatsapp-typebot', 'retry_after' => 180],
 
         'sync' => [
             'driver' => 'sync',

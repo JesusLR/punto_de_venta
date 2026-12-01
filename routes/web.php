@@ -150,6 +150,12 @@ Auth::routes([
                     Route::delete('/configuracion-general/egresos-automaticos/{id}', 'GeneralSettingController@destroyEgresoAutomatico')->name('general.egresos_automaticos.destroy');
                 });
 
+                // Typebot: opt-in conversations, separate from the legacy automatic bot.
+                Route::get('/whatsapp/typebot', 'WhatsAppTypebotController@index')->name('whatsapp.typebot.index');
+                Route::post('/whatsapp/typebot', 'WhatsAppTypebotController@save')->name('whatsapp.typebot.save');
+                Route::post('/whatsapp/typebot/state', 'WhatsAppTypebotController@state')->name('whatsapp.typebot.state');
+                Route::post('/whatsapp/typebot/exclude', 'WhatsAppTypebotController@exclude')->name('whatsapp.typebot.exclude');
+                Route::post('/whatsapp/typebot/webhook', 'WhatsAppTypebotController@webhook')->name('whatsapp.typebot.webhook');
                 // WhatsApp Chatbot & Live Chat
                 Route::get('/whatsapp/chat', 'WhatsAppSettingController@indexChat')->name('whatsapp.chat.index');
                 Route::get('/whatsapp/chat/conversations', 'WhatsAppSettingController@getConversations')->name('whatsapp.chat.conversations');

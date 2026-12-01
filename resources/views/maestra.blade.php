@@ -543,6 +543,7 @@
                     </a>
                     --}}
                     @if(Auth::user()->hasPermission('manage_whatsapp'))
+                    <a class="sidebar-link {{ request()->routeIs('whatsapp.typebot.*') ? 'active' : '' }}" href="{{route('whatsapp.typebot.index')}}"><i class="fas fa-robot" style="color:#25D366"></i><span>Chatbot Typebot</span></a>
                     <a class="sidebar-link {{ request()->routeIs('whatsapp.settings.index') ? 'active' : '' }}" href="{{route("whatsapp.settings.index")}}">
                         <i class="fab fa-whatsapp" style="color: #25D366;"></i>
                         <span>Inicio de sesión</span>
