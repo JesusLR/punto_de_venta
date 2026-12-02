@@ -38,6 +38,8 @@
         var rule = row.querySelector('.fb-selection-rule');
         var mode = row.querySelector('.fb-category-mode');
         var categories = document.getElementById(mode.getAttribute('aria-controls'));
+        var materialMode = row.querySelector('.fb-material-mode');
+        var materials = materialMode ? document.getElementById(materialMode.getAttribute('aria-controls')) : null;
         var count = row.querySelector('input[type="number"]');
         var automaticCount = count.value;
         var input = picker.querySelector('.fb-product-search');
@@ -71,6 +73,7 @@
         }
         function updateCategories() {
             categories.hidden = mode.value === 'all'; categories.disabled = mode.value === 'all';
+            if (materials) { materials.hidden = materialMode.value === 'all'; materials.disabled = materialMode.value === 'all'; }
             if (request) request.abort();
             results.textContent = ''; status.textContent = '';
         }
@@ -84,6 +87,7 @@
             var url = new URL(picker.dataset.url, window.location.href);
             url.searchParams.set('q', query);
             if (mode.value === 'selected') categories.querySelectorAll('input:checked').forEach(function (category) { url.searchParams.append('category_ids[]', category.value); });
+            if (materialMode && materialMode.value === 'selected') materials.querySelectorAll('input:checked').forEach(function (material) { url.searchParams.append('material_ids[]', material.value); });
             status.textContent = 'Buscando piezas con existencias y foto…';
             try {
                 var response = await fetch(url.toString(), { signal: current.signal, credentials: 'same-origin', headers: { Accept: 'application/json' } });
@@ -110,6 +114,7 @@
         rule.addEventListener('change', updateRule);
         mode.addEventListener('change', updateCategories);
         categories.addEventListener('change', updateCategories);
+        if (materialMode) { materialMode.addEventListener('change', updateCategories); materials.addEventListener('change', updateCategories); }
         updateCategories(); updateRule();
     });
 }());

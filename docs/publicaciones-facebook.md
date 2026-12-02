@@ -6,6 +6,10 @@ Publicaciones con uno o varios productos, una foto JPEG/PNG real por producto y 
 
 ### Reglas y categorías
 
+Cada horario también permite **Todos los materiales** o **Elegir uno o varios**. Los materiales elegidos se combinan con las categorías: una pieza debe cumplir ambos filtros. Se aplica a recién agregado, catálogo, sin aparecer, variada y manual. El buscador de selección manual utiliza los mismos filtros. Si cambia el material de una pieza o se modifica el filtro antes de enviar, la disponibilidad se vuelve a comprobar y se omite el conjunto que ya no cumpla la selección.
+
+La migración `2026_12_02_000001_add_facebook_slot_materials.php` conserva todos los horarios existentes y deja inicialmente todos los materiales permitidos. En Ubuntu aplica `php artisan migrate --force` al desplegar. En el catálogo público `/api/catalogoProductos` hay un selector independiente de material; se combina con categoría, búsqueda y orden sin recargar la página. **Limpiar** restablece también el material a Todos.
+
 **Selección variada** alterna categorías antes de tomar una segunda pieza de la misma. Primero agota candidatos que no se han publicado recientemente y después permite recientes si hacen falta. Si solo una categoría tiene productos elegibles, completa con ella. Respeta las categorías marcadas, existencias y fotos válidas.
 
 **Selección manual** muestra un buscador por nombre o código con productos activos, con stock y foto JPEG/PNG válida. Agrega entre 1 y 10 piezas; se conserva el orden en que las agregas y puedes quitarlas antes de guardar. La cantidad del horario se ajusta al número de piezas elegidas. Se aplican las categorías seleccionadas. La selección manual es deliberada y no se sustituye por otros productos para cumplir el intervalo contra repeticiones: si una pieza ya no es elegible, se omite todo el conjunto. Sigue aplicándose la protección contra envíos duplicados, uso único de la vista previa y estados inciertos. Un horario manual activo volverá a utilizar la misma lista en días posteriores, hasta que la cambies o pauses ese horario.

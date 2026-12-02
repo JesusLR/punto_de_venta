@@ -6,7 +6,12 @@ use Illuminate\Database\Eloquent\Model;
 class FacebookPublicationSlot extends Model
 {
     protected $guarded = [];
-    protected $casts = ['enabled' => 'boolean', 'category_ids' => 'array', 'product_ids' => 'array'];
+    protected $casts = ['enabled' => 'boolean', 'category_ids' => 'array', 'product_ids' => 'array', 'material_ids' => 'array'];
+
+    public function materialIds(): array
+    {
+        return array_values(array_unique(array_map('intval', $this->material_ids ?? [])));
+    }
 
     public function productIds(): array
     {

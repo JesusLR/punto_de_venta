@@ -67,6 +67,29 @@ class ProductModalTest extends TestCase
             'precio_venta' => '200.00', 'existencia' => '5', 'id_categoria' => 1, 'id_material' => 1, 'id_proveedor' => 1];
     }
 
+    public function test_uploads_with_same_barcode_do_not_share_or_overwrite_other_products_images()
+    {
+        $this->prepararImagenes();
+        $legacy = 'producto_COL-001.png';
+        file_put_contents($this->imagenesRoot.'/img/productos/'.$legacy, 'existing image bytes');
+        $existing=Producto::create($this->payload()); $existing->img=$legacy; $existing->save();
+        $data=$this->payload(); $data['img']=$this->foto('photo.png');
+        $this->post(route('productos.store'),$data)->assertRedirect(route('productos.index'));
+        $created=Producto::latest('id')->first();
+        $this->assertNotSame($legacy,$created->img);
+        $firstName=$created->img; $firstBytes=file_get_contents($this->imagenesRoot.'/img/productos/'.$firstName);
+        $data=$this->payload(); $data['img']=$this->foto('photo.png');
+        $this->put(route('productos.update',$created->id),$data)->assertRedirect(route('productos.index'));
+        $this->assertNotSame($firstName,$created->fresh()->img);
+        $this->assertSame($firstBytes,file_get_contents($this->imagenesRoot.'/img/productos/'.$firstName));
+        $data=$this->payload(); $data['img']=$this->foto('photo.png');
+        $this->post(route('productos.modal.store'),$data)->assertOk();
+        $modalProduct=Producto::latest('id')->first();
+        $this->assertNotContains($modalProduct->img,[$legacy,$firstName,$created->fresh()->img]);
+        $this->assertSame('existing image bytes',file_get_contents($this->imagenesRoot.'/img/productos/'.$legacy));
+        $this->assertSame($legacy,$existing->fresh()->img);
+    }
+
     public function test_creates_and_edits_all_fields_without_replacing_existing_image()
     {
         $this->postJson(route('productos.modal.store'), $this->payload())->assertOk()->assertJson(['lSuccess' => true]);

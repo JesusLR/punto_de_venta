@@ -32,6 +32,7 @@ class FacebookPublicationController extends Controller
             'messageTemplates' => \App\FacebookMessageTemplate::orderBy('name')->get(['id', 'name', 'occasion']),
             'slots' => $slots, 'manualProducts' => $manualProducts,
             'categories' => Categorias::where('lActivo', 1)->orderBy('cNombreCategoria')->get(),
+            'materials' => \App\Materiales::where('lActivo', 1)->orderBy('cNombreMaterial')->get(),
             'history' => FacebookPublication::with('items')->where('status', '!=', 'draft')->latest('id')->paginate(20),
             'ready' => $client->ready(), 'uncertain' => FacebookPublication::where('status', 'uncertain')->exists(),
             'hasFirst' => FacebookPublication::hasFirstManual(),
@@ -51,6 +52,9 @@ class FacebookPublicationController extends Controller
             'slots.*.category_mode' => 'sometimes|required|in:all,selected',
             'slots.*.category_ids' => 'nullable|array|max:200',
             'slots.*.category_ids.*' => 'required|integer|min:1|exists:categorias,id',
+            'slots.*.material_mode' => 'sometimes|required|in:all,selected',
+            'slots.*.material_ids' => 'nullable|array|max:200',
+            'slots.*.material_ids.*' => 'required|integer|min:1|exists:materiales,id',
             'slots.*.product_ids' => 'nullable|array|max:10',
             'slots.*.product_ids.*' => 'required|integer|min:1|exists:productos,id',
         ]);
@@ -60,6 +64,9 @@ class FacebookPublicationController extends Controller
         if ($given !== $ids) abort(422);
         $times = [];
         foreach ($data['slots'] as $slot) {
+            if (($slot['material_mode'] ?? null) === 'selected' && empty($slot['material_ids'])) {
+                throw ValidationException::withMessages(['slots' => 'Marca al menos un material o elige Todos los materiales.']);
+            }
             if (!empty($slot['product_ids']) && count($slot['product_ids']) !== count(array_unique(array_map('intval', $slot['product_ids'])))) {
                 throw ValidationException::withMessages(['slots' => 'No repitas una pieza dentro del mismo horario.']);
             }
@@ -82,6 +89,11 @@ class FacebookPublicationController extends Controller
             }
             $settings->update(collect($data)->except('slots')->all());
             foreach ($data['slots'] as $id => $slot) {
+                $storedSlot = FacebookPublicationSlot::findOrFail($id);
+                if (!isset($slot['material_mode']) && !array_key_exists('material_ids', $slot)) $slot['material_ids'] = $storedSlot->materialIds();
+                if (isset($slot['material_mode']) || array_key_exists('material_ids', $slot)) {
+                    $slot['material_ids'] = ($slot['material_mode'] ?? null) === 'all' ? [] : array_values(array_unique(array_map('intval', $slot['material_ids'] ?? [])));
+                }
                 if (isset($slot['category_mode']) || array_key_exists('category_ids', $slot)) {
                     $slot['category_ids'] = ($slot['category_mode'] ?? null) === 'all' ? [] : array_values(array_unique(array_map('intval', $slot['category_ids'] ?? [])));
                     $slot['category_id'] = count($slot['category_ids']) === 1 ? $slot['category_ids'][0] : null;
@@ -96,10 +108,10 @@ class FacebookPublicationController extends Controller
                     $selection = new FacebookPublicationSlot;
                     $selection->forceFill($slot);
                     if (!app(FacebookCatalog::class)->select($selection, $settings)) {
-                        throw ValidationException::withMessages(['slots' => 'Una pieza manual no tiene existencias, foto válida o no pertenece a las categorías elegidas. Revisa tu selección.']);
+                        throw ValidationException::withMessages(['slots' => 'Una pieza manual no tiene existencias, foto válida o no coincide con las categorías y materiales elegidos. Revisa tu selección.']);
                     }
                 }
-                FacebookPublicationSlot::findOrFail($id)->update(collect($slot)->only(['time', 'rule', 'enabled', 'category_id', 'category_ids', 'product_count', 'product_ids'])->all());
+                $storedSlot->update(collect($slot)->only(['time', 'rule', 'enabled', 'category_id', 'category_ids', 'material_ids', 'product_count', 'product_ids'])->all());
             }
         });
         return redirect()->route('facebook.index')->with('mensaje', 'Configuración guardada. Zona horaria: America/Mexico_City.');
@@ -114,10 +126,11 @@ class FacebookPublicationController extends Controller
 
     public function products(Request $request, FacebookCatalog $catalog)
     {
-        $data = $request->validate(['q' => 'required|string|min:2|max:100', 'category_ids' => 'nullable|array|max:200', 'category_ids.*' => 'integer|exists:categorias,id']);
+        $data = $request->validate(['q' => 'required|string|min:2|max:100', 'category_ids' => 'nullable|array|max:200', 'category_ids.*' => 'integer|exists:categorias,id', 'material_ids' => 'nullable|array|max:200', 'material_ids.*' => 'integer|exists:materiales,id']);
         $query = Producto::with('imagenesAdicionales')->where('lActivo', 1)->where('existencia', '>', 0)
             ->where(function ($query) use ($data) { $query->where('descripcion', 'like', '%'.$data['q'].'%')->orWhere('codigo_barras', 'like', '%'.$data['q'].'%'); });
         if (!empty($data['category_ids'])) $query->whereIn('id_categoria', $data['category_ids']);
+        if (!empty($data['material_ids'])) $query->whereIn('id_material', $data['material_ids']);
         $results = [];
         foreach ($query->orderBy('id', 'desc')->limit(100)->get() as $product) {
             if (!$catalog->photo($product)) continue;

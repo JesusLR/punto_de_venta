@@ -24,6 +24,10 @@
             <i class="fas fa-search"></i>
             <input id="catalogSearch" type="text" placeholder="Buscar por nombre, código o material..." aria-label="Buscar productos">
         </div>
+        <select id="catalogMaterial" aria-label="Filtrar por material">
+            <option value="all">Todos los materiales</option>
+            @foreach($lstMateriales as $material)<option value="{{ $material->id }}">{{ $material->cNombreMaterial }}</option>@endforeach
+        </select>
         <select id="catalogSort" aria-label="Ordenar catálogo">
             <option value="popular">Selección de la casa</option>
             <option value="new">Nuevos primero</option>
@@ -58,6 +62,7 @@
             <div class="jewel-card"
                  data-index="{{ $index }}"
                  data-categoria="{{ $producto->id_categoria }}"
+                 data-material-id="{{ $producto->id_material }}"
                  data-material="{{ $producto->cNombreMaterial ?? '' }}"
                  data-title="{{ strtolower($producto->descripcion ?? '') }}"
                  data-product-name="{{ $producto->descripcion ?? '' }}"
@@ -158,6 +163,7 @@
 
             var q = ($('#catalogSearch').val() || '').toLowerCase().trim();
             var activeCat = $('.cat-pill.active').data('cat');
+            var activeMaterial = $('#catalogMaterial').val() || 'all';
             var sort = $('#catalogSort').val();
             
             var cards = $('#productsGrid .jewel-card').get();
@@ -170,8 +176,9 @@
                 var material = ($el.data('material') || '').toString().toLowerCase();
                 var inSearch = !q || title.indexOf(q) !== -1 || code.indexOf(q) !== -1 || material.indexOf(q) !== -1;
                 var inCategory = (activeCat === 'all') || ($el.data('categoria') == activeCat);
+                var inMaterial = activeMaterial === 'all' || String($el.attr('data-material-id')) === String(activeMaterial);
                 
-                if (inSearch && inCategory) {
+                if (inSearch && inCategory && inMaterial) {
                     matchedCards.push(el);
                 } else {
                     $el.hide();
@@ -220,6 +227,9 @@
         $('#catalogSort').on('change', function() {
             applyCatalogFilters(true);
         });
+        $('#catalogMaterial').on('change', function() {
+            applyCatalogFilters(true);
+        });
 
         $('.cat-pill').on('click', function(){
             $('.cat-pill').removeClass('active');
@@ -230,6 +240,7 @@
         $('#btnClearCatalogFilters').on('click', function(){
             $('#catalogSearch').val('');
             $('#catalogSort').val('popular');
+            $('#catalogMaterial').val('all');
             $('.cat-pill').removeClass('active');
             $('.cat-pill[data-cat="all"]').addClass('active');
             applyCatalogFilters(true);

@@ -24,6 +24,7 @@ class FacebookCatalog
     public function matchesRule(Producto $product, FacebookPublicationSlot $slot, FacebookPublicationSetting $settings): bool
     {
         if ($slot->categoryIds() && !in_array((int) $product->id_categoria, $slot->categoryIds(), true)) return false;
+        if ($slot->materialIds() && !in_array((int) $product->id_material, $slot->materialIds(), true)) return false;
         if ($slot->rule === 'manual') return in_array((int) $product->id, $slot->productIds(), true);
         if ($slot->rule === 'category') return true;
         if ($slot->rule === 'newest') return $product->created_at && $product->created_at->gte(now()->subDays($settings->new_days));
@@ -99,6 +100,7 @@ class FacebookCatalog
             ->select('productos.*')->where('productos.lActivo', 1)->where('productos.existencia', '>', 0)
             ->whereNotIn('productos.id', $reserved);
         if ($slot->categoryIds()) $query->whereIn('productos.id_categoria', $slot->categoryIds());
+        if ($slot->materialIds()) $query->whereIn('productos.id_material', $slot->materialIds());
         if ($slot->rule === 'newest') $query->where('productos.created_at', '>=', now()->subDays($settings->new_days));
         // A soft cooldown: use a recent product only when no other eligible photo exists.
         $query->orderByRaw('CASE WHEN fb_history.last_posted >= ? THEN 1 ELSE 0 END ASC', [now()->subDays($settings->recent_days)->toDateTimeString()]);

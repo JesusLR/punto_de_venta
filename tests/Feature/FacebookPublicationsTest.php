@@ -48,6 +48,8 @@ class FacebookPublicationsTest extends TestCase
         (new \AddFacebookManualProducts)->up();
         require_once database_path('migrations/2026_12_01_000006_create_facebook_message_templates.php');
         (new \CreateFacebookMessageTemplates)->up();
+        require_once database_path('migrations/2026_12_02_000001_add_facebook_slot_materials.php');
+        (new \AddFacebookSlotMaterials)->up();
         // Existing tests also cover compatibility with the earlier single-template format.
         FacebookPublicationSetting::find(1)->update(['post_template'=>null]);
         $this->admin = User::create(['name' => 'Admin', 'email' => 'admin@test.local', 'password' => 'test']);
@@ -924,5 +926,70 @@ class FacebookPublicationsTest extends TestCase
         $this->putJson(route('facebook.templates.update',$template->id),$this->messageTemplatePayload())->assertStatus(403);
         $this->deleteJson(route('facebook.templates.destroy',$template->id))->assertStatus(403);
         $this->assertSame(5,\App\FacebookMessageTemplate::count()); Http::assertNothingSent();
+    }
+
+    public function test_material_filters_work_with_every_automatic_selection_rule()
+    {
+        DB::table('materiales')->insert(['id'=>2,'cNombreMaterial'=>'ACERO']);
+        $selected=$this->product(['id_material'=>2]); $this->product(['id_material'=>1]);
+        foreach (['newest','category','unseen','varied'] as $rule) {
+            $slot=FacebookPublicationSlot::find(1); $slot->update(['rule'=>$rule,'material_ids'=>[2],'product_count'=>10]);
+            $row=$this->preview();
+            $this->assertSame([$selected->id],array_map('intval',$row->items->pluck('product_id')->all()));
+        }
+        Http::assertNothingSent();
+    }
+
+    public function test_multiple_materials_and_categories_are_combined_as_intersection()
+    {
+        DB::table('materiales')->insert([['id'=>2,'cNombreMaterial'=>'ACERO'],['id'=>3,'cNombreMaterial'=>'ORO']]);
+        DB::table('categorias')->insert(['id'=>2,'cNombreCategoria'=>'CADENA']);
+        $one=$this->product(['id_categoria'=>1,'id_material'=>1]);
+        $two=$this->product(['id_categoria'=>1,'id_material'=>2]);
+        $this->product(['id_categoria'=>2,'id_material'=>2]); $this->product(['id_categoria'=>1,'id_material'=>3]);
+        FacebookPublicationSlot::find(1)->update(['category_ids'=>[1],'material_ids'=>[1,2],'product_count'=>10]);
+        $row=$this->preview();
+        $this->assertEqualsCanonicalizing([$one->id,$two->id],$row->items->pluck('product_id')->all());
+        FacebookPublicationSlot::find(1)->update(['category_ids'=>[],'material_ids'=>[]]);
+        $this->assertCount(4,$this->preview()->items); Http::assertNothingSent();
+    }
+
+    public function test_material_settings_can_select_several_clear_all_or_reject_invalid_selection()
+    {
+        DB::table('materiales')->insert(['id'=>2,'cNombreMaterial'=>'ACERO']);
+        $data=$this->payload(); $data['slots'][1]['material_mode']='selected'; $data['slots'][1]['material_ids']=[1,2,1];
+        $this->post(route('facebook.save'),$data)->assertRedirect();
+        $this->assertSame([1,2],FacebookPublicationSlot::find(1)->materialIds());
+        $data['slots'][1]['material_mode']='all';
+        $this->post(route('facebook.save'),$data)->assertRedirect();
+        $this->assertSame([],FacebookPublicationSlot::find(1)->materialIds());
+        $data['slots'][1]['material_mode']='selected'; $data['slots'][1]['material_ids']=[];
+        $this->postJson(route('facebook.save'),$data)->assertStatus(422);
+        $data['slots'][1]['material_ids']=[99999];
+        $this->postJson(route('facebook.save'),$data)->assertStatus(422);
+        $this->get(route('facebook.index'))->assertOk()->assertSee('Todos los materiales')->assertSee('Materiales incluidos');
+        Http::assertNothingSent();
+    }
+
+    public function test_manual_search_and_saving_respect_selected_materials()
+    {
+        DB::table('materiales')->insert(['id'=>2,'cNombreMaterial'=>'ACERO']);
+        $valid=$this->product(['id_material'=>2]); $other=$this->product(['id_material'=>1]);
+        $this->getJson(route('facebook.products',['q'=>'Anillo','material_ids'=>[2]]))->assertOk()->assertJsonCount(1,'products')->assertJsonPath('products.0.id',$valid->id);
+        $data=$this->payload(); $data['slots'][1]=array_merge($data['slots'][1],['rule'=>'manual','material_mode'=>'selected','material_ids'=>[2],'product_ids'=>[$other->id]]);
+        $this->postJson(route('facebook.save'),$data)->assertStatus(422);
+        $data['slots'][1]['product_ids']=[$valid->id];
+        $this->post(route('facebook.save'),$data)->assertRedirect();
+        $this->assertSame([$valid->id],$this->preview()->items->pluck('product_id')->map(function($id){return (int)$id;})->all());
+        Http::assertNothingSent();
+    }
+
+    public function test_material_filter_is_rechecked_before_publishing()
+    {
+        DB::table('materiales')->insert(['id'=>2,'cNombreMaterial'=>'ACERO']);
+        $this->product(['id_material'=>1]); $row=$this->preview(); $this->fakeMulti();
+        FacebookPublicationSlot::find(1)->update(['material_ids'=>[2]]);
+        $this->assertSame('skipped',app(FacebookPublisher::class)->publishPreview($row->id,1,false)->status);
+        Http::assertNothingSent();
     }
 }

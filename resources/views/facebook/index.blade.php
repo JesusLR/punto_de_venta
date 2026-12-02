@@ -38,7 +38,7 @@
                     <legend class="sr-only">Categorías incluidas</legend>
                     @forelse($categories as $category)<label class="d-flex align-items-center mb-2" style="gap:8px"><input type="checkbox" name="slots[{{ $slot->id }}][category_ids][]" value="{{ $category->id }}" {{ in_array((int)$category->id,$selectedCategories,true)?'checked':'' }}>{{ $category->cNombreCategoria }}</label>@empty<p class="small text-muted mb-0">No hay categorías activas.</p>@endforelse
                 </fieldset>
-            </div><div class="fb-slot-footer"><div><label for="fb-count-{{ $slot->id }}">Productos por publicación</label><input class="form-control fb-product-count" type="number" min="1" max="10" required id="fb-count-{{ $slot->id }}" name="slots[{{ $slot->id }}][product_count]" value="{{ old('slots.'.$slot->id.'.product_count',$slot->product_count) }}"></div><i class="far fa-images" aria-hidden="true"></i></div></article>
+            </div>@include('facebook.material-picker')<div class="fb-slot-footer"><div><label for="fb-count-{{ $slot->id }}">Productos por publicación</label><input class="form-control fb-product-count" type="number" min="1" max="10" required id="fb-count-{{ $slot->id }}" name="slots[{{ $slot->id }}][product_count]" value="{{ old('slots.'.$slot->id.'.product_count',$slot->product_count) }}"></div><i class="far fa-images" aria-hidden="true"></i></div></article>
         @endforeach
         </div>
         <details class="fb-help"><summary><i class="far fa-question-circle" aria-hidden="true"></i>Cómo funcionan las reglas y la disponibilidad</summary><p>Selección variada alterna categorías. Selección manual utiliza exactamente las piezas que elijas. Ambas respetan las categorías incluidas.</p><p>Se utilizan productos con existencias y fotos válidas. Si cambia una pieza antes del envío, se omite el conjunto para respetar tu vista previa.</p></details></section>
@@ -64,5 +64,5 @@
         @else — @endif</td></tr>@empty<tr><td colspan="6" class="text-center py-4 text-muted">Aún no hay envíos. La publicación automática inicia pausada.</td></tr>@endforelse
     </tbody></table></div>{{ $history->links() }}</section>
 </div>
-<script src="{{ asset('js/facebook-publications.js') }}?v=studio-1" defer></script>
+<script src="{{ asset('js/facebook-publications.js') }}?v=materials-1" defer></script>
 @endsection
