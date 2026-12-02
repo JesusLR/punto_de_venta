@@ -464,9 +464,9 @@
 
             {{-- Catálogos --}}
             @if (Auth::user()->hasPermission('ver_categorias') || Auth::user()->hasPermission('ver_clientes') || Auth::user()->hasPermission('ver_materiales') || Auth::user()->hasPermission('ver_proveedores') || Auth::user()->hasPermission('ver_usuarios'))
-                <a class="sidebar-link {{ request()->routeIs(['categorias.*', 'clientes.*', 'materiales.*', 'proveedores.*', 'usuarios.*']) ? '' : 'collapsed' }}" 
+                <a class="sidebar-link {{ request()->routeIs(['categorias.*', 'clientes.*', 'materiales.*', 'proveedores.*', 'usuarios.*']) ? '' : 'collapsed' }}"
                    data-toggle="collapse" href="#catalogsCollapse" role="button" 
-                   aria-expanded="{{ request()->routeIs(['categorias.*', 'clientes.*', 'materiales.*', 'proveedores.*', 'usuarios.*']) ? 'true' : 'false' }}" 
+                   aria-expanded="{{ request()->routeIs(['categorias.*', 'clientes.*', 'materiales.*', 'proveedores.*', 'usuarios.*']) ? 'true' : 'false' }}"
                    aria-controls="catalogsCollapse">
                     <i class="fas fa-book"></i>
                     <span>Catálogos</span>
@@ -501,16 +501,16 @@
                 </div>
             @endif
                         {{-- Configuracion --}}
-            @if (Auth::user()->hasPermission('manage_roles') || Auth::user()->hasPermission('manage_homepage') || Auth::user()->hasPermission('manage_general_settings') || Auth::user()->hasPermission('manage_whatsapp'))
-                <a class="sidebar-link {{ request()->routeIs(['roles.*', 'homepage.settings.*', 'general.settings.*', 'whatsapp.*']) ? '' : 'collapsed' }}" 
+            @if (Auth::user()->hasPermission('manage_roles') || Auth::user()->hasPermission('manage_homepage') || Auth::user()->hasPermission('manage_general_settings') || Auth::user()->hasPermission('manage_whatsapp') || Auth::user()->hasPermission('manage_facebook'))
+                <a class="sidebar-link {{ request()->routeIs(['roles.*', 'homepage.settings.*', 'general.settings.*', 'whatsapp.*', 'facebook.*']) ? '' : 'collapsed' }}"
                    data-toggle="collapse" href="#configuracionesCollapse" role="button" 
-                   aria-expanded="{{ request()->routeIs(['roles.*', 'homepage.settings.*', 'general.settings.*', 'whatsapp.*']) ? 'true' : 'false' }}" 
+                   aria-expanded="{{ request()->routeIs(['roles.*', 'homepage.settings.*', 'general.settings.*', 'whatsapp.*', 'facebook.*']) ? 'true' : 'false' }}"
                    aria-controls="configuracionesCollapse">
                     <i class="fas fa-cog"></i>
                     <span>Configuraciones</span>
                     <i class="fas fa-chevron-down ml-auto submenu-arrow"></i>
                 </a>
-                <div class="collapse sidebar-submenu {{ request()->routeIs(['roles.*', 'homepage.settings.*', 'general.settings.*', 'whatsapp.*']) ? 'show' : '' }}" id="configuracionesCollapse">
+                <div class="collapse sidebar-submenu {{ request()->routeIs(['roles.*', 'homepage.settings.*', 'general.settings.*', 'whatsapp.*', 'facebook.*']) ? 'show' : '' }}" id="configuracionesCollapse">
 
                     @if(Auth::user()->hasPermission('manage_roles'))
                         <a class="sidebar-link {{ request()->routeIs('roles.*') ? 'active' : '' }}" href="{{route("roles.index")}}">
@@ -542,6 +542,9 @@
                         <span>WhatsApp Enlaces / QR</span>
                     </a>
                     --}}
+                    @if(Auth::user()->hasPermission('manage_facebook'))
+                    <a class="sidebar-link {{ request()->routeIs('facebook.*') ? 'active' : '' }}" href="{{ route('facebook.index') }}"><i class="fab fa-facebook" style="color:#D4AF37"></i><span>Publicaciones de Facebook</span></a>
+                    @endif
                     @if(Auth::user()->hasPermission('manage_whatsapp'))
                     <a class="sidebar-link {{ request()->routeIs('whatsapp.typebot.*') ? 'active' : '' }}" href="{{route('whatsapp.typebot.index')}}"><i class="fas fa-robot" style="color:#25D366"></i><span>Chatbot Typebot</span></a>
                     <a class="sidebar-link {{ request()->routeIs('whatsapp.settings.index') ? 'active' : '' }}" href="{{route("whatsapp.settings.index")}}">

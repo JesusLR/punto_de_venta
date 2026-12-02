@@ -1,0 +1,115 @@
+(function () {
+    'use strict';
+    var templateSelect = document.getElementById('fb-saved-template');
+    var loadTemplate = document.getElementById('fb-load-template');
+    if (templateSelect && loadTemplate) {
+        var templateRequest;
+        var templateStatus = document.getElementById('fb-template-status');
+        templateSelect.addEventListener('change', function () {
+            if (templateRequest) templateRequest.abort();
+            templateStatus.textContent = '';
+            loadTemplate.disabled = !templateSelect.value;
+        });
+        loadTemplate.addEventListener('click', async function () {
+            if (!templateSelect.value) return;
+            if (templateRequest) templateRequest.abort();
+            var currentTemplateRequest = new AbortController();
+            templateRequest = currentTemplateRequest;
+            var templateUrl = templateSelect.value;
+            loadTemplate.disabled = true;
+            templateStatus.textContent = 'Cargando plantilla…';
+            try {
+                var response = await fetch(templateUrl, { signal: currentTemplateRequest.signal, credentials: 'same-origin', headers: { Accept: 'application/json' } });
+                if (!response.ok) throw new Error('template');
+                var template = await response.json();
+                if (templateRequest !== currentTemplateRequest || templateSelect.value !== templateUrl) return;
+                document.getElementById('fb-post-template').value = template.post_template;
+                document.getElementById('fb-template').value = template.template;
+                templateStatus.textContent = 'Plantilla cargada. Revisa los textos y guarda la configuración antes de generar una vista previa.';
+            } catch (error) {
+                if (error.name !== 'AbortError' && templateRequest === currentTemplateRequest) templateStatus.textContent = 'No se pudo cargar la plantilla. Vuelve a intentar.';
+            } finally {
+                if (templateRequest === currentTemplateRequest) loadTemplate.disabled = !templateSelect.value;
+            }
+        });
+    }
+    document.querySelectorAll('.fb-manual-picker').forEach(function (picker) {
+        var row = picker.closest('.fb-slot-card') || picker.closest('tr');
+        var rule = row.querySelector('.fb-selection-rule');
+        var mode = row.querySelector('.fb-category-mode');
+        var categories = document.getElementById(mode.getAttribute('aria-controls'));
+        var count = row.querySelector('input[type="number"]');
+        var automaticCount = count.value;
+        var input = picker.querySelector('.fb-product-search');
+        var status = picker.querySelector('.fb-search-status');
+        var results = picker.querySelector('.fb-search-results');
+        var list = picker.querySelector('.fb-picked-products');
+        var selected = JSON.parse(picker.dataset.selected || '[]');
+        var timer, request;
+        function render() {
+            list.textContent = '';
+            selected.forEach(function (product, index) {
+                var li = document.createElement('li');
+                var hidden = document.createElement('input');
+                hidden.type = 'hidden'; hidden.name = 'slots[' + picker.dataset.slot + '][product_ids][]'; hidden.value = product.id;
+                li.appendChild(hidden);
+                li.appendChild(document.createTextNode(product.label + ' '));
+                var remove = document.createElement('button');
+                remove.type = 'button'; remove.className = 'btn btn-sm btn-outline-danger my-1'; remove.textContent = 'Quitar';
+                remove.setAttribute('aria-label', 'Quitar ' + product.label);
+                remove.addEventListener('click', function () { selected.splice(index, 1); render(); });
+                li.appendChild(remove); list.appendChild(li);
+            });
+            if (rule.value === 'manual') count.value = selected.length || 1;
+        }
+        function updateRule() {
+            var manual = rule.value === 'manual';
+            if (manual && !count.readOnly) automaticCount = count.value;
+            if (!manual && count.readOnly) count.value = automaticCount;
+            picker.hidden = !manual; picker.disabled = !manual; count.readOnly = manual;
+            render();
+        }
+        function updateCategories() {
+            categories.hidden = mode.value === 'all'; categories.disabled = mode.value === 'all';
+            if (request) request.abort();
+            results.textContent = ''; status.textContent = '';
+        }
+        async function search() {
+            var query = input.value.trim();
+            if (request) request.abort();
+            results.textContent = '';
+            if (query.length < 2) { status.textContent = ''; return; }
+            request = new AbortController();
+            var current = request;
+            var url = new URL(picker.dataset.url, window.location.href);
+            url.searchParams.set('q', query);
+            if (mode.value === 'selected') categories.querySelectorAll('input:checked').forEach(function (category) { url.searchParams.append('category_ids[]', category.value); });
+            status.textContent = 'Buscando piezas con existencias y foto…';
+            try {
+                var response = await fetch(url.toString(), { signal: current.signal, credentials: 'same-origin', headers: { Accept: 'application/json' } });
+                if (!response.ok) throw new Error('search');
+                var data = await response.json();
+                if (request !== current) return;
+                status.textContent = data.products.length ? 'Agrega las piezas que quieres publicar.' : 'No hay piezas elegibles para esta búsqueda.';
+                data.products.forEach(function (product) {
+                    var button = document.createElement('button');
+                    button.type = 'button'; button.className = 'btn-modern btn-primary-modern mb-2 w-100 text-left';
+                    button.style.whiteSpace = 'normal'; button.textContent = product.label + ' · Existencias: ' + product.stock;
+                    button.addEventListener('click', function () {
+                        if (selected.some(function (item) { return Number(item.id) === Number(product.id); })) { status.textContent = 'Esa pieza ya está incluida.'; return; }
+                        if (selected.length >= 10) { status.textContent = 'Puedes incluir hasta 10 piezas.'; return; }
+                        selected.push(product); render(); status.textContent = 'Pieza agregada. ' + selected.length + ' seleccionada(s).';
+                    });
+                    results.appendChild(button);
+                });
+            } catch (error) {
+                if (error.name !== 'AbortError' && request === current) status.textContent = 'No se pudieron consultar los productos. Vuelve a intentar.';
+            }
+        }
+        input.addEventListener('input', function () { clearTimeout(timer); if (request) request.abort(); timer = setTimeout(search, 300); });
+        rule.addEventListener('change', updateRule);
+        mode.addEventListener('change', updateCategories);
+        categories.addEventListener('change', updateCategories);
+        updateCategories(); updateRule();
+    });
+}());
