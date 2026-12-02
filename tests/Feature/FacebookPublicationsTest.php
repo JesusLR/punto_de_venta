@@ -171,12 +171,12 @@ class FacebookPublicationsTest extends TestCase
     {
         $older = $this->product(['created_at' => now()->subDays(2)]);
         $newer = $this->product(['created_at' => now()->subDay()]);
-        $this->product(['created_at' => now()->subDays(40), 'updated_at' => now()]);
+        $legacy = $this->product(['created_at' => now()->subDays(40), 'updated_at' => now()]);
         $this->product(['existencia' => 0]);
         $this->product(['lActivo' => 0]);
         $this->assertEquals($newer->id, $this->preview()->product_id);
         $newer->delete(); $older->delete();
-        $this->assertSame('skipped', $this->preview()->status);
+        $this->assertEquals($legacy->id, $this->preview()->product_id);
     }
 
     public function test_catalogue_rule_allows_all_categories_or_a_selected_category()
@@ -193,6 +193,7 @@ class FacebookPublicationsTest extends TestCase
 
     public function test_cooldown_prefers_other_eligible_products_and_can_fallback()
     {
+        FacebookPublicationSlot::find(1)->update(['rule'=>'unseen']);
         $other = $this->product(['created_at' => now()->subDay()]);
         $recent = $this->product(); $this->firstPublished($recent);
         $this->assertEquals($other->id, $this->preview()->product_id);
@@ -430,12 +431,13 @@ class FacebookPublicationsTest extends TestCase
         $this->assertSame(0,FacebookPublication::where('status','uncertain')->count());
     }
 
-    public function test_second_preview_of_identical_content_is_blocked_after_success()
+    public function test_second_preview_of_identical_content_can_be_published_without_waiting()
     {
         $this->product(); $this->live(); $one=$this->preview(); $two=$this->preview();
         app(FacebookPublisher::class)->publishPreview($one->id,1,false);
-        $this->postJson(route('facebook.publish',$two->id),['action'=>'live','confirmation'=>'PUBLICAR'])->assertStatus(422);
-        Http::assertSentCount(1);
+        $this->post(route('facebook.publish',$two->id),['action'=>'live','confirmation'=>'PUBLICAR'])->assertRedirect();
+        $this->assertSame('published',$two->fresh()->status);
+        Http::assertSentCount(2);
     }
 
     public function test_expired_preview_or_changed_photo_or_rule_never_sends()
@@ -631,6 +633,7 @@ class FacebookPublicationsTest extends TestCase
         $this->product(); $this->product();
         $row=$this->multiPreview(2); $this->fakeMulti();
         app(FacebookPublisher::class)->publishPreview($row->id,1,false);
+        FacebookPublicationSlot::find(1)->update(['rule'=>'unseen']);
         $next=$this->multiPreview(1);
         $this->assertEquals($alternative->id,$next->product_id);
     }
@@ -990,6 +993,24 @@ class FacebookPublicationsTest extends TestCase
         $this->product(['id_material'=>1]); $row=$this->preview(); $this->fakeMulti();
         FacebookPublicationSlot::find(1)->update(['material_ids'=>[2]]);
         $this->assertSame('skipped',app(FacebookPublisher::class)->publishPreview($row->id,1,false)->status);
+        Http::assertNothingSent();
+    }
+
+    public function test_newest_returns_ten_latest_eligible_products_of_selected_category_without_day_cutoff()
+    {
+        DB::table('categorias')->insert(['id'=>2,'cNombreCategoria'=>'OTRA']);
+        $eligible=[];
+        for ($index=0;$index<12;$index++) $eligible[]=$this->product(['descripcion'=>'Pieza '.$index,'created_at'=>now()->subDays(90-$index)]);
+        $latest=end($eligible); $this->firstPublished($latest);
+        $this->product(['id_categoria'=>2]);
+        $this->product(['existencia'=>0]);
+        $this->product(['lActivo'=>0]);
+        $this->product(['img'=>'missing.png']);
+        FacebookPublicationSlot::find(1)->update(['rule'=>'newest','category_ids'=>[1],'product_count'=>10]);
+        $row=$this->preview();
+        $expected=array_map(function($product){return $product->id;},array_slice(array_reverse($eligible),0,10));
+        $this->assertSame($expected,array_map('intval',$row->items->pluck('product_id')->all()));
+        $this->assertCount(10,$row->items);
         Http::assertNothingSent();
     }
 }

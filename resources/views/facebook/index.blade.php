@@ -16,10 +16,10 @@
         <div class="row">
             <div class="col-lg-4 mb-3"><label for="fb-enabled">Publicación automática</label><select class="form-control" id="fb-enabled" name="enabled"><option value="0" {{ !old('enabled',$settings->enabled)?'selected':'' }}>Pausada</option><option value="1" {{ old('enabled',$settings->enabled)?'selected':'' }}>Activa</option></select></div>
             <div class="col-lg-4 mb-3"><label for="fb-price">Precio en el texto</label><select class="form-control" id="fb-price" name="show_price"><option value="1" {{ old('show_price',$settings->show_price)?'selected':'' }}>Mostrar precio</option><option value="0" {{ !old('show_price',$settings->show_price)?'selected':'' }}>Ocultar precio</option></select></div>
-            <div class="col-lg-2 mb-3"><label for="fb-new-days">Reciente (días)</label><input class="form-control" type="number" min="1" max="365" id="fb-new-days" name="new_days" required value="{{ old('new_days',$settings->new_days) }}"></div>
-            <div class="col-lg-2 mb-3"><label for="fb-recent-days">Evitar repetir (días)</label><input class="form-control" type="number" min="1" max="365" id="fb-recent-days" name="recent_days" required value="{{ old('recent_days',$settings->recent_days) }}"></div>
+            <input type="hidden" name="new_days" value="{{ $settings->new_days }}">
+            <div class="col-lg-4 mb-3"><label for="fb-recent-days">Evitar repetir (días)</label><input class="form-control" type="number" min="1" max="365" id="fb-recent-days" name="recent_days" required value="{{ old('recent_days',$settings->recent_days) }}"></div>
         </div>
-        <p class="text-muted small">“Reciente” utiliza la fecha de alta, no la última edición. Se priorizan productos que no se hayan publicado durante el período indicado; si todos son recientes, se permite repetir. El precio respeta la regla del catálogo público para oro.</p>
+        <p class="text-muted small">Recién agregado toma las últimas piezas por fecha de alta, sin límite de días, con existencias e imagen válida. El intervalo para evitar repeticiones se utiliza en las otras reglas automáticas. El precio respeta la regla del catálogo público para oro.</p>
         <div class="fb-schedule-grid">
         @foreach($slots as $slot)
             <article class="fb-slot-card"><div class="fb-slot-heading"><span class="fb-slot-number">{{ str_pad($loop->iteration,2,'0',STR_PAD_LEFT) }}</span><h3>Horario {{ $loop->iteration }}</h3><span class="fb-badge {{ $slot->enabled ? 'fb-badge-success' : 'fb-badge-neutral' }}">{{ $slot->enabled ? 'Activo' : 'Pausado' }}</span></div>

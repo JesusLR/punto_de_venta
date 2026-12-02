@@ -27,7 +27,7 @@ class FacebookCatalog
         if ($slot->materialIds() && !in_array((int) $product->id_material, $slot->materialIds(), true)) return false;
         if ($slot->rule === 'manual') return in_array((int) $product->id, $slot->productIds(), true);
         if ($slot->rule === 'category') return true;
-        if ($slot->rule === 'newest') return $product->created_at && $product->created_at->gte(now()->subDays($settings->new_days));
+        if ($slot->rule === 'newest') return true;
         return in_array($slot->rule, ['unseen', 'varied'], true);
     }
 
@@ -101,11 +101,12 @@ class FacebookCatalog
             ->whereNotIn('productos.id', $reserved);
         if ($slot->categoryIds()) $query->whereIn('productos.id_categoria', $slot->categoryIds());
         if ($slot->materialIds()) $query->whereIn('productos.id_material', $slot->materialIds());
-        if ($slot->rule === 'newest') $query->where('productos.created_at', '>=', now()->subDays($settings->new_days));
-        // A soft cooldown: use a recent product only when no other eligible photo exists.
-        $query->orderByRaw('CASE WHEN fb_history.last_posted >= ? THEN 1 ELSE 0 END ASC', [now()->subDays($settings->recent_days)->toDateTimeString()]);
         if ($slot->rule === 'newest') $query->orderBy('productos.created_at', 'desc');
-        else $query->orderByRaw('CASE WHEN fb_history.last_posted IS NULL THEN 0 ELSE 1 END ASC')->orderBy('fb_history.last_posted');
+        else {
+            // Other automatic rules keep the soft cooldown; newest honors date order strictly.
+            $query->orderByRaw('CASE WHEN fb_history.last_posted >= ? THEN 1 ELSE 0 END ASC', [now()->subDays($settings->recent_days)->toDateTimeString()]);
+            $query->orderByRaw('CASE WHEN fb_history.last_posted IS NULL THEN 0 ELSE 1 END ASC')->orderBy('fb_history.last_posted');
+        }
         $query->orderBy('productos.id', 'desc');
         // Chunking keeps large catalogues bounded; invalid/missing images are skipped.
         $selected = [];

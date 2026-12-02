@@ -44,7 +44,7 @@ class FacebookPublisher
     private function emptyReason(FacebookPublicationSlot $slot): string
     {
         if ($slot->rule === 'manual') return 'La selección manual está vacía o una pieza ya no cumple con existencias, foto o categorías. Revisa los productos elegidos.';
-        if ($slot->rule === 'newest') return 'No hay productos recientes con existencias, descripción y foto JPEG/PNG válida.';
+        if ($slot->rule === 'newest') return 'No hay productos disponibles que coincidan con los filtros y tengan descripción y foto JPEG/PNG válida.';
         return 'No hay productos elegibles con existencias, descripción y foto JPEG/PNG válida.';
     }
 
@@ -67,10 +67,6 @@ class FacebookPublisher
                 elseif (!FacebookPublication::hasFirstManual()) $reason = 'Falta la primera publicación manual confirmada para esta página.';
                 elseif (FacebookPublication::where('status', 'uncertain')->exists()) $reason = 'Hay un envío incierto pendiente de revisión. No se realizaron envíos nuevos.';
                 $snapshot = $reason ? null : $this->catalog->select($current, $settings);
-                if ($snapshot && $this->recentDuplicate($snapshot['fingerprint'])) {
-                    $snapshot = null;
-                    $reason = 'Esta misma foto y texto ya se publicaron en los últimos 15 minutos.';
-                }
                 $row = $this->createPublication([
                     'occurrence_key' => $key, 'slot_id' => $current->id, 'origin' => 'scheduled',
                     'status' => $snapshot ? 'uncertain' : 'skipped',
@@ -95,9 +91,6 @@ class FacebookPublisher
             }
             if (!$simulate && (!$this->client->ready() || FacebookPublication::where('status', 'uncertain')->exists())) {
                 throw ValidationException::withMessages(['preview' => 'El envío real está deshabilitado, incompleto o tiene un resultado incierto pendiente.']);
-            }
-            if (!$simulate && $this->recentDuplicate($row->fingerprint)) {
-                throw ValidationException::withMessages(['preview' => 'Esta misma foto y texto ya se publicaron en los últimos 15 minutos. Revisa el historial.']);
             }
             $row->update(['status' => 'uncertain', 'attempted_at' => now(), 'reason' => 'Envío reservado; resultado pendiente. No reintentar.']);
             return $row->id;
@@ -159,12 +152,6 @@ class FacebookPublisher
         }
         $combined = $this->catalog->combine($snapshots, $settings);
         return $combined && hash_equals($row->fingerprint, $combined['fingerprint']);
-    }
-
-    private function recentDuplicate(string $fingerprint): bool
-    {
-        return FacebookPublication::where('status', 'published')->where('fingerprint', $fingerprint)
-            ->where('published_at', '>=', now()->subMinutes(15))->exists();
     }
 
     public function review(int $id, int $userId, ?string $facebookId): void
