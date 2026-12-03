@@ -97,7 +97,7 @@ class FacebookPhotoClient
     public function publishMany(array $photos, string $caption, callable $recordUpload, callable $stillValid): array
     {
         if (!$this->ready()) return ['status' => 'failed', 'reason' => 'Envío real deshabilitado o configuración del servidor incompleta.'];
-        if (count($photos) < 1 || count($photos) > 10) return ['status' => 'failed', 'reason' => 'El conjunto debe contener de 1 a 10 fotos.'];
+        if (count($photos) < 1 || count($photos) > \App\FacebookPublicationSlot::MAX_PRODUCTS) return ['status' => 'failed', 'reason' => 'El conjunto debe contener de 1 a 20 fotos.'];
         $ids = [];
         $base = 'https://graph.facebook.com/'.config('facebook_publications.version').'/'.config('facebook_publications.page_id');
         try {

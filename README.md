@@ -175,7 +175,7 @@ npm run prod
 
 ## Publicaciones de Facebook
 
-El módulo **Configuraciones → Publicaciones de Facebook** permite seleccionar hasta 10 productos por horario, revisar una foto por pieza y un texto conjunto, simular envíos y configurar tres horarios en `America/Mexico_City`. Inicia pausado y requiere una primera publicación manual confirmada antes de activar la automatización. La actualización para varias fotos también pausa la automatización para revisar la configuración.
+El módulo **Configuraciones → Publicaciones de Facebook** permite seleccionar hasta 20 productos por horario, revisar una foto por pieza y un texto conjunto, simular envíos y configurar tres horarios en `America/Mexico_City`. Inicia pausado y requiere una primera publicación manual confirmada antes de activar la automatización. La actualización para varias fotos también pausa la automatización para revisar la configuración.
 
 Consulta [configuración de Meta, migración, despliegue en Ubuntu, cron y primera publicación controlada](docs/publicaciones-facebook.md). Las credenciales se configuran únicamente en el servidor; hay un [ejemplo sin secretos](docs/facebook.env.example).
 

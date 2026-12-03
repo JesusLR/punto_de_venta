@@ -27,6 +27,13 @@ class FacebookPublication extends Model
 
     public function reviewAvailableAt()
     {
-        return $this->attempted_at ? $this->attempted_at->copy()->addMinutes($this->items()->count() > 1 ? 8 : 2) : null;
+        return $this->attempted_at ? $this->attempted_at->copy()->addMinutes($this->reviewWaitMinutes()) : null;
+    }
+
+    public function reviewWaitMinutes(): int
+    {
+        $count = $this->items()->count();
+        // Each upload and the final post can take 30 seconds; allow two minutes of margin.
+        return $count > 1 ? max(8, (int) ceil(($count + 1) * 30 / 60) + 2) : 2;
     }
 }

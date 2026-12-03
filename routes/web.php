@@ -35,6 +35,7 @@ Auth::routes([
         Route::middleware("auth")
             ->group(function () {
                 Route::get('/facebook/publicaciones', 'FacebookPublicationController@index')->name('facebook.index');
+                Route::get('/facebook/publicaciones/historial', 'FacebookPublicationController@history')->name('facebook.history');
                 Route::get('/facebook/publicaciones/plantillas', 'FacebookMessageTemplateController@index')->name('facebook.templates.index');
                 Route::get('/facebook/publicaciones/plantillas/crear', 'FacebookMessageTemplateController@create')->name('facebook.templates.create');
                 Route::post('/facebook/publicaciones/plantillas', 'FacebookMessageTemplateController@store')->name('facebook.templates.store');

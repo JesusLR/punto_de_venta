@@ -28,7 +28,7 @@ class FacebookCatalog
         if ($slot->rule === 'manual') return in_array((int) $product->id, $slot->productIds(), true);
         if ($slot->rule === 'category') return true;
         if ($slot->rule === 'newest') return true;
-        return in_array($slot->rule, ['unseen', 'varied'], true);
+        return in_array($slot->rule, ['unseen', 'varied', 'mixed', 'expensive', 'smart'], true);
     }
 
     public function photo(Producto $product): ?array
@@ -58,6 +58,7 @@ class FacebookCatalog
         // Match the public catalogue's existing gold-price policy.
         if ($settings->show_price) {
             $price = $material === 'ORO' && $category !== 'BROQUEL' ? 'Precio: consultar' : 'Precio: $'.number_format((float) $product->precio_venta, 2).' MXN';
+            if ((float) $product->precio_venta < 10) $price = 'Precio: Puede variar';
         }
         $values = [
             'descripcion' => mb_substr(trim($product->descripcion), 0, 1500),
@@ -80,7 +81,7 @@ class FacebookCatalog
     {
         if ($slot->rule === 'manual') {
             $items = [];
-            if (!$slot->productIds() || count($slot->productIds()) > 10) return null;
+            if (!$slot->productIds() || count($slot->productIds()) > FacebookPublicationSlot::MAX_PRODUCTS) return null;
             foreach ($slot->productIds() as $id) {
                 $product = Producto::with(['imagenesAdicionales', 'Categorias', 'Materiales'])->find($id);
                 if (!$product || !$this->matchesRule($product, $slot, $settings) || !$snapshot = $this->snapshot($product, $settings)) return null;
@@ -101,17 +102,27 @@ class FacebookCatalog
             ->whereNotIn('productos.id', $reserved);
         if ($slot->categoryIds()) $query->whereIn('productos.id_categoria', $slot->categoryIds());
         if ($slot->materialIds()) $query->whereIn('productos.id_material', $slot->materialIds());
+        if ($slot->rule === 'smart') return $this->selectSmart($slot, $settings);
+        // Rotate against the last successful publication on an earlier local day.
+        $previous = FacebookPublication::with('items')->where('slot_id', $slot->id)
+            ->where('status', 'published')->where('published_at', '<', now()->timezone('America/Mexico_City')->startOfDay()->utc())
+            ->orderBy('published_at', 'desc')->orderBy('id', 'desc')->first();
+        $previousIds = $previous ? $previous->items->pluck('product_id')->filter()->all() : [];
+        if ($previous && !$previousIds && $previous->product_id) $previousIds = [$previous->product_id];
+        if ($previousIds) $query->orderByRaw('CASE WHEN productos.id IN ('.implode(',', array_fill(0, count($previousIds), '?')).') THEN 1 ELSE 0 END', $previousIds);
         if ($slot->rule === 'newest') $query->orderBy('productos.created_at', 'desc');
+        elseif ($slot->rule === 'expensive') $query->orderBy('productos.precio_venta', 'desc');
         else {
             // Other automatic rules keep the soft cooldown; newest honors date order strictly.
             $query->orderByRaw('CASE WHEN fb_history.last_posted >= ? THEN 1 ELSE 0 END ASC', [now()->subDays($settings->recent_days)->toDateTimeString()]);
-            $query->orderByRaw('CASE WHEN fb_history.last_posted IS NULL THEN 0 ELSE 1 END ASC')->orderBy('fb_history.last_posted');
+            if ($slot->rule === 'mixed') $query->orderBy('productos.created_at', 'desc');
+            else $query->orderByRaw('CASE WHEN fb_history.last_posted IS NULL THEN 0 ELSE 1 END ASC')->orderBy('fb_history.last_posted');
         }
         $query->orderBy('productos.id', 'desc');
         // Chunking keeps large catalogues bounded; invalid/missing images are skipped.
         $selected = [];
-        $limit = max(1, min(10, (int) ($slot->product_count ?: 1)));
-        if ($slot->rule === 'varied') return $this->selectVaried($query, $settings, $limit);
+        $limit = max(1, min(FacebookPublicationSlot::MAX_PRODUCTS, (int) ($slot->product_count ?: 1)));
+        if (in_array($slot->rule, ['varied', 'mixed'], true)) return $this->selectVaried($query, $settings, $limit, $previousIds);
         $query->chunk(100, function ($products) use ($settings, $limit, &$selected) {
             foreach ($products as $product) {
                 if (!$snapshot = $this->snapshot($product, $settings)) continue;
@@ -124,13 +135,14 @@ class FacebookCatalog
         return $this->combine($selected, $settings);
     }
 
-    private function selectVaried($query, FacebookPublicationSetting $settings, int $limit): ?array
+    private function selectVaried($query, FacebookPublicationSetting $settings, int $limit, array $previousIds = []): ?array
     {
-        $buckets = [[], []];
+        $buckets = [[], [], [], []];
         $cutoff = now()->subDays($settings->recent_days)->toDateTimeString();
-        $query->addSelect('fb_history.last_posted as fb_last_posted')->chunk(100, function ($products) use (&$buckets, $cutoff, $settings, $limit) {
+        $query->addSelect('fb_history.last_posted as fb_last_posted')->chunk(100, function ($products) use (&$buckets, $cutoff, $settings, $limit, $previousIds) {
             foreach ($products as $product) {
                 $recent = $product->fb_last_posted && $product->fb_last_posted >= $cutoff ? 1 : 0;
+                if (in_array($product->id, $previousIds)) $recent += 2;
                 $category = (int) $product->id_categoria;
                 if (count($buckets[$recent][$category] ?? []) >= $limit) continue;
                 if ($snapshot = $this->snapshot($product, $settings)) $buckets[$recent][$category][] = $snapshot;
@@ -152,6 +164,67 @@ class FacebookCatalog
             } while ($remaining);
         }
         return $this->combine($selected, $settings);
+    }
+
+    private function selectSmart(FacebookPublicationSlot $slot, FacebookPublicationSetting $settings): ?array
+    {
+        $limit = max(1, min(FacebookPublicationSlot::MAX_PRODUCTS, (int) $slot->product_count));
+        $candidates = [];
+        foreach (['newest', 'unseen'] as $rule) {
+            $part = clone $slot;
+            $part->rule = $rule;
+            $part->product_count = FacebookPublicationSlot::MAX_PRODUCTS;
+            $candidates[$rule] = $this->select($part, $settings)['items'] ?? [];
+        }
+        // Sales store barcode, not product ID. Only unambiguous catalogue barcodes are ranked.
+        $sales = DB::table('productos_vendidos')->join('ventas', 'ventas.id', '=', 'productos_vendidos.id_venta')
+            ->where('ventas.created_at', '>=', now()->subDays(30))->where('ventas.created_at', '<=', now())
+            ->select('productos_vendidos.codigo_barras')->selectRaw('SUM(productos_vendidos.cantidad) as units')
+            ->groupBy('productos_vendidos.codigo_barras');
+        $unique = DB::table('productos')->select('codigo_barras')->groupBy('codigo_barras')->havingRaw('COUNT(*) = 1');
+        $products = Producto::with(['imagenesAdicionales','Categorias','Materiales'])
+            ->joinSub($sales, 'sales', function ($join) { $join->on('productos.codigo_barras', '=', 'sales.codigo_barras'); })
+            ->whereIn('productos.codigo_barras', $unique)->where('sales.units', '>', 0)
+            ->where('productos.lActivo', 1)->where('productos.existencia', '>', 0)->select('productos.*');
+        $reserved = FacebookPublication::leftJoin('facebook_publication_items as reserved_items','reserved_items.facebook_publication_id','=','facebook_publications.id')
+            ->where('facebook_publications.status','uncertain')->selectRaw('COALESCE(reserved_items.product_id,facebook_publications.product_id)')
+            ->whereRaw('COALESCE(reserved_items.product_id,facebook_publications.product_id) IS NOT NULL');
+        $products->whereNotIn('productos.id',$reserved);
+        if ($slot->categoryIds()) $products->whereIn('productos.id_categoria', $slot->categoryIds());
+        if ($slot->materialIds()) $products->whereIn('productos.id_material', $slot->materialIds());
+        $previous = FacebookPublication::with('items')->where('slot_id',$slot->id)->where('status','published')
+            ->where('published_at','<',now()->timezone('America/Mexico_City')->startOfDay()->utc())->orderBy('published_at','desc')->orderBy('id','desc')->first();
+        $previousIds = $previous ? $previous->items->pluck('product_id')->filter()->all() : [];
+        if ($previous && !$previousIds && $previous->product_id) $previousIds = [$previous->product_id];
+        if ($previousIds) $products->orderByRaw('CASE WHEN productos.id IN ('.implode(',',array_fill(0,count($previousIds),'?')).') THEN 1 ELSE 0 END',$previousIds);
+        $products->orderBy('sales.units','desc')->orderBy('productos.id','desc');
+        $best = [];
+        $products->chunk(100, function ($rows) use (&$best,$settings) {
+            foreach ($rows as $product) {
+                if ($snapshot = $this->snapshot($product,$settings)) $best[] = $snapshot;
+                if (count($best) >= FacebookPublicationSlot::MAX_PRODUCTS) return false;
+            }
+        });
+        $candidates['best'] = $best;
+        $targets = ['newest'=>(int) round($limit*.4),'best'=>(int) round($limit*.3)];
+        $targets['unseen'] = $limit-array_sum($targets);
+        $selected = [];
+        // Fresh alternatives across all groups come before repeating yesterday's pieces.
+        foreach ([false,true] as $repeat) {
+            foreach ($targets as $group=>$target) {
+                $taken=0;
+                foreach ($candidates[$group] as $item) {
+                    if ($taken >= $target || count($selected) >= $limit) break;
+                    if (isset($selected[$item['product_id']]) || in_array($item['product_id'],$previousIds) !== $repeat) continue;
+                    $selected[$item['product_id']]=$item; $taken++;
+                }
+            }
+            foreach (array_merge($candidates['unseen'],$candidates['newest'],$best) as $item) {
+                if (count($selected) >= $limit) break;
+                if (in_array($item['product_id'],$previousIds) === $repeat) $selected[$item['product_id']]=$item;
+            }
+        }
+        return $this->combine(array_values($selected),$settings);
     }
 
     public function combine(array $items, ?FacebookPublicationSetting $settings = null): ?array

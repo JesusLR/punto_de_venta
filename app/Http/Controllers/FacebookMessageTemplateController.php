@@ -56,7 +56,7 @@ class FacebookMessageTemplateController extends Controller
     public function update(int $id, Request $request)
     {
         FacebookMessageTemplate::findOrFail($id)->update($this->data($request));
-        return redirect()->route('facebook.templates.index')->with('mensaje', 'Plantilla actualizada. Los textos de los horarios no se modificaron.');
+        return redirect()->route('facebook.templates.index')->with('mensaje', 'Plantilla actualizada. Los horarios que la tengan seleccionada utilizarán el nuevo texto en futuras vistas previas y publicaciones.');
     }
 
     public function destroy(int $id)

@@ -25,6 +25,8 @@ class Kernel extends ConsoleKernel
     protected function schedule(Schedule $schedule)
     {
         $schedule->command('facebook:dispatch')->everyMinute()->timezone('America/Mexico_City')->withoutOverlapping(5);
+        $schedule->command('facebook:monitor')->dailyAt('08:00')->timezone('America/Mexico_City')->withoutOverlapping(5);
+        $schedule->command('facebook:monitor --weekly')->weeklyOn(1, '08:05')->timezone('America/Mexico_City')->withoutOverlapping(5);
     }
 
     /**

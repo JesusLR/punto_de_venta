@@ -15,12 +15,12 @@ class FacebookPublicationController extends Controller
         $this->middleware('permission:publish_facebook')->only(['publish', 'review']);
     }
 
-    public function index(FacebookPhotoClient $client)
+    public function index(FacebookPhotoClient $client, Request $request)
     {
         $slots = FacebookPublicationSlot::orderBy('id')->get();
         $manualProducts = [];
         foreach ($slots as $slot) {
-            $ids = array_slice(array_map('intval', (array) old('slots.'.$slot->id.'.product_ids', $slot->productIds())), 0, 10);
+            $ids = array_slice(array_map('intval', (array) old('slots.'.$slot->id.'.product_ids', $slot->productIds())), 0, FacebookPublicationSlot::MAX_PRODUCTS);
             $found = Producto::whereIn('id', $ids)->get()->keyBy('id');
             $manualProducts[$slot->id] = array_map(function ($id) use ($found) {
                 $p = $found->get($id);
@@ -33,10 +33,31 @@ class FacebookPublicationController extends Controller
             'slots' => $slots, 'manualProducts' => $manualProducts,
             'categories' => Categorias::where('lActivo', 1)->orderBy('cNombreCategoria')->get(),
             'materials' => \App\Materiales::where('lActivo', 1)->orderBy('cNombreMaterial')->get(),
-            'history' => FacebookPublication::with('items')->where('status', '!=', 'draft')->latest('id')->paginate(20),
+            'history' => $this->paginatedHistory($request),
             'ready' => $client->ready(), 'uncertain' => FacebookPublication::where('status', 'uncertain')->exists(),
             'hasFirst' => FacebookPublication::hasFirstManual(),
+            'automationAlerts' => app(\App\Services\FacebookAutomationReport::class)->alerts(),
+            'weeklySummary' => app(\App\Services\FacebookAutomationReport::class)->summary(now()->timezone('America/Mexico_City')->startOfDay()->subDays(6)->utc(), now()),
+            'weeklyReports' => DB::table('facebook_automation_reports')->where('report_key','like','week:%')->orderBy('report_key','desc')->limit(8)->get(),
         ]);
+    }
+
+    private function paginatedHistory(Request $request)
+    {
+        $data = $request->validate(['history_page' => 'nullable|integer|min:1', 'history_per_page' => 'nullable|integer|in:10,20,50,100']);
+        $size = (int) ($data['history_per_page'] ?? 10);
+        return FacebookPublication::with('items')->where('status', '!=', 'draft')->latest('id')
+            ->paginate($size, ['*'], 'history_page')->withPath(route('facebook.history'))
+            ->appends(['history_per_page' => $size])->fragment('fb-history');
+    }
+
+    public function history(Request $request)
+    {
+        $history = $this->paginatedHistory($request);
+        if (!$request->ajax()) return redirect()->to(route('facebook.index').'?'.http_build_query([
+            'history_page' => $history->currentPage(), 'history_per_page' => $history->perPage(),
+        ]).'#fb-history');
+        return response()->view('facebook.history', ['history' => $history])->header('Cache-Control', 'private, no-store');
     }
 
     public function save(Request $request, FacebookPhotoClient $client)
@@ -46,16 +67,18 @@ class FacebookPublicationController extends Controller
             'recent_days' => 'required|integer|min:1|max:365', 'new_days' => 'required|integer|min:1|max:365',
             'template' => 'required|string|max:2000', 'slots' => 'required|array|size:3',
             'post_template' => 'sometimes|required|string|max:2000',
-            'slots.*.time' => 'required|date_format:H:i', 'slots.*.rule' => 'required|in:newest,category,unseen,varied,manual',
+            'slots.*.time' => 'required|date_format:H:i', 'slots.*.rule' => 'required|in:newest,category,unseen,varied,mixed,expensive,smart,manual',
+            'slots.*.template_ids' => 'nullable|array|max:100',
+            'slots.*.template_ids.*' => 'required|integer|exists:facebook_message_templates,id',
             'slots.*.enabled' => 'required|boolean', 'slots.*.category_id' => 'nullable|integer|exists:categorias,id',
-            'slots.*.product_count' => 'sometimes|required|integer|min:1|max:10',
+            'slots.*.product_count' => 'sometimes|required|integer|min:1|max:'.FacebookPublicationSlot::MAX_PRODUCTS,
             'slots.*.category_mode' => 'sometimes|required|in:all,selected',
             'slots.*.category_ids' => 'nullable|array|max:200',
             'slots.*.category_ids.*' => 'required|integer|min:1|exists:categorias,id',
             'slots.*.material_mode' => 'sometimes|required|in:all,selected',
             'slots.*.material_ids' => 'nullable|array|max:200',
             'slots.*.material_ids.*' => 'required|integer|min:1|exists:materiales,id',
-            'slots.*.product_ids' => 'nullable|array|max:10',
+            'slots.*.product_ids' => 'nullable|array|max:'.FacebookPublicationSlot::MAX_PRODUCTS,
             'slots.*.product_ids.*' => 'required|integer|min:1|exists:productos,id',
         ]);
         app(\App\Services\FacebookTemplateValidator::class)->validate($data['template'], $data['post_template'] ?? null);
@@ -71,7 +94,7 @@ class FacebookPublicationController extends Controller
                 throw ValidationException::withMessages(['slots' => 'No repitas una pieza dentro del mismo horario.']);
             }
             if ($slot['rule'] === 'manual' && empty($slot['product_ids'])) {
-                throw ValidationException::withMessages(['slots' => 'Elige entre 1 y 10 productos para la selección manual.']);
+                throw ValidationException::withMessages(['slots' => 'Elige entre 1 y 20 productos para la selección manual.']);
             }
             if (($slot['category_mode'] ?? null) === 'selected' && empty($slot['category_ids'])) {
                 throw ValidationException::withMessages(['slots' => 'Marca al menos una categoría o elige Todas las categorías.']);
@@ -111,7 +134,8 @@ class FacebookPublicationController extends Controller
                         throw ValidationException::withMessages(['slots' => 'Una pieza manual no tiene existencias, foto válida o no coincide con las categorías y materiales elegidos. Revisa tu selección.']);
                     }
                 }
-                $storedSlot->update(collect($slot)->only(['time', 'rule', 'enabled', 'category_id', 'category_ids', 'material_ids', 'product_count', 'product_ids'])->all());
+                $slot['template_ids'] = array_values(array_unique(array_map('intval',$slot['template_ids'] ?? [])));
+                $storedSlot->update(collect($slot)->only(['time', 'rule', 'enabled', 'category_id', 'category_ids', 'material_ids', 'product_count', 'product_ids', 'template_ids'])->all());
             }
         });
         return redirect()->route('facebook.index')->with('mensaje', 'Configuración guardada. Zona horaria: America/Mexico_City.');
@@ -135,7 +159,7 @@ class FacebookPublicationController extends Controller
         foreach ($query->orderBy('id', 'desc')->limit(100)->get() as $product) {
             if (!$catalog->photo($product)) continue;
             $results[] = ['id' => $product->id, 'label' => $product->descripcion.' · '.$product->codigo_barras, 'stock' => $product->existencia];
-            if (count($results) === 15) break;
+            if (count($results) === 30) break;
         }
         return response()->json(['products' => $results]);
     }

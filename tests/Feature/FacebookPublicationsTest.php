@@ -50,6 +50,8 @@ class FacebookPublicationsTest extends TestCase
         (new \CreateFacebookMessageTemplates)->up();
         require_once database_path('migrations/2026_12_02_000001_add_facebook_slot_materials.php');
         (new \AddFacebookSlotMaterials)->up();
+        require_once database_path('migrations/2026_12_03_000001_add_facebook_automation.php');
+        (new \AddFacebookAutomation)->up();
         // Existing tests also cover compatibility with the earlier single-template format.
         FacebookPublicationSetting::find(1)->update(['post_template'=>null]);
         $this->admin = User::create(['name' => 'Admin', 'email' => 'admin@test.local', 'password' => 'test']);
@@ -177,6 +179,79 @@ class FacebookPublicationsTest extends TestCase
         $this->assertEquals($newer->id, $this->preview()->product_id);
         $newer->delete(); $older->delete();
         $this->assertEquals($legacy->id, $this->preview()->product_id);
+    }
+
+    public function test_prices_below_ten_say_puede_variar_and_respect_hidden_prices()
+    {
+        $product=$this->product(['precio_venta'=>9.99]);
+        $settings=FacebookPublicationSetting::find(1);
+        $catalog=app(\App\Services\FacebookCatalog::class);
+        $this->assertStringContainsString('Precio: Puede variar',$catalog->snapshot($product,$settings)['caption']);
+        $this->assertStringNotContainsString('$9.99',$catalog->snapshot($product,$settings)['caption']);
+        $product->precio_venta=10;
+        $this->assertStringContainsString('Precio: $10.00 MXN',$catalog->snapshot($product,$settings)['caption']);
+        $product->precio_venta=0;
+        $settings->show_price=false;
+        $this->assertStringNotContainsString('Puede variar',$catalog->snapshot($product,$settings)['caption']);
+        Http::assertNothingSent();
+    }
+
+    public function test_daily_template_rotation_is_stable_and_snapshot_survives_next_day()
+    {
+        $this->product();
+        $templates=\App\FacebookMessageTemplate::orderBy('id')->take(2)->pluck('id')->all();
+        $slot=FacebookPublicationSlot::find(1); $slot->update(['template_ids'=>$templates]);
+        $one=$this->preview(); $again=$this->preview();
+        $this->assertEquals($one->message_template_id,$again->message_template_id);
+        Carbon::setTestNow(now()->addDay());
+        $next=$this->preview();
+        $this->assertNotEquals($one->message_template_id,$next->message_template_id);
+        // Simulate across midnight while the preview remains valid.
+        $one->update(['expires_at'=>now()->addMinutes(15)]);
+        $this->assertSame('simulated',app(FacebookPublisher::class)->publishPreview($one->id,$this->admin->id,true)->status);
+        $data=$this->payload(); $data['slots'][1]['template_ids']=$templates;
+        $this->post(route('facebook.save'),$data)->assertSessionHasNoErrors();
+        $this->assertEquals($templates,FacebookPublicationSlot::find(1)->template_ids);
+        Http::assertNothingSent();
+    }
+
+    public function test_smart_selection_uses_actual_sales_without_stockless_or_ambiguous_products()
+    {
+        Schema::create('ventas',function (Blueprint $t) { $t->id(); $t->timestamps(); });
+        Schema::create('productos_vendidos',function (Blueprint $t) { $t->id(); $t->unsignedBigInteger('id_venta'); $t->string('codigo_barras'); $t->decimal('cantidad',9,2); });
+        DB::table('ventas')->insert(['id'=>1,'created_at'=>now(),'updated_at'=>now()]);
+        $bestseller=$this->product(['created_at'=>now()->subDays(100)]);
+        $stockless=$this->product(['existencia'=>0]);
+        $others=[];
+        for ($i=0;$i<12;$i++) $others[]=$this->product(['created_at'=>now()->subDays($i+1)]);
+        foreach ([$bestseller,$stockless] as $p) DB::table('productos_vendidos')->insert(['id_venta'=>1,'codigo_barras'=>$p->codigo_barras,'cantidad'=>100]);
+        FacebookPublicationSlot::find(1)->update(['rule'=>'smart','product_count'=>10]);
+        $row=$this->preview(); $ids=$row->items->pluck('product_id')->all();
+        $this->assertCount(10,$ids); $this->assertCount(10,array_unique($ids));
+        $this->assertContains($bestseller->id,$ids); $this->assertNotContains($stockless->id,$ids);
+        $this->assertContains($others[0]->id,$ids);
+        $row->update(['status'=>'published','published_at'=>now()->subDay()]);
+        $next=$this->preview();
+        $this->assertCount(10,$next->items);
+        $this->assertCount(3,array_diff($next->items->pluck('product_id')->all(),$ids));
+        Http::assertNothingSent();
+    }
+
+    public function test_monitor_records_safe_health_and_weekly_summary_without_publishing()
+    {
+        $product=$this->product(); $this->firstPublished($product);
+        Http::swap(new \Illuminate\Http\Client\Factory);
+        Http::fake(['graph.facebook.com/*'=>Http::response(['error'=>['code'=>190,'message'=>'private-secret']],400)]);
+        $this->artisan('facebook:monitor')->assertExitCode(1);
+        $payload=DB::table('facebook_automation_reports')->where('report_key','health')->value('payload');
+        $this->assertStringNotContainsString('private-secret',$payload);
+        $alerts=app(\App\Services\FacebookAutomationReport::class)->alerts();
+        $this->assertStringContainsString('token',implode(' ',$alerts));
+        $this->artisan('facebook:monitor --weekly')->assertExitCode(0);
+        $this->artisan('facebook:monitor --weekly')->assertExitCode(0);
+        $this->assertEquals(1,DB::table('facebook_automation_reports')->where('report_key','like','week:%')->count());
+        $this->get(route('facebook.index'))->assertOk()->assertSee('Avisos y resumen semanal');
+        Http::assertSentCount(1);
     }
 
     public function test_catalogue_rule_allows_all_categories_or_a_selected_category()
@@ -349,17 +424,32 @@ class FacebookPublicationsTest extends TestCase
         $this->assertStringNotContainsString('test-secret',$row->toJson());
     }
 
-    public function test_dispatch_timezone_and_unique_daily_occurrence_even_if_time_changes()
+    public function test_dispatch_allows_new_time_same_day_without_repeating_the_same_occurrence()
     {
         $product = $this->product(); $this->firstPublished($product); $this->live();
         FacebookPublicationSetting::find(1)->update(['enabled'=>true]);
         $this->assertSame(1,app(FacebookPublisher::class)->dispatch());
         $this->assertSame(0,app(FacebookPublisher::class)->dispatch());
-        FacebookPublicationSlot::find(1)->update(['time'=>'10:01']);
-        Carbon::setTestNow(now()->addMinute());
+        FacebookPublicationSlot::find(1)->update(['time'=>'11:00']);
+        Carbon::setTestNow(now()->addHour());
+        $this->assertSame(1,app(FacebookPublisher::class)->dispatch());
         $this->assertSame(0,app(FacebookPublisher::class)->dispatch());
-        Http::assertSentCount(1);
-        $this->assertSame(1,FacebookPublication::where('origin','scheduled')->count());
+        Http::assertSentCount(2);
+        $this->assertSame(2,FacebookPublication::where('origin','scheduled')->count());
+        $this->assertSame(['scheduled:1:2026-12-01:10:00','scheduled:1:2026-12-01:11:00'],FacebookPublication::where('origin','scheduled')->orderBy('id')->pluck('occurrence_key')->all());
+    }
+
+    public function test_legacy_daily_occurrence_blocks_same_minute_but_allows_a_later_time()
+    {
+        $product=$this->product(); $this->firstPublished($product); $this->live();
+        FacebookPublicationSetting::find(1)->update(['enabled'=>true]);
+        $legacy=FacebookPublication::create(['occurrence_key'=>'scheduled:1:2026-12-01','origin'=>'scheduled','status'=>'published','slot_id'=>1,'created_at'=>now()]);
+        $this->assertSame(0,app(FacebookPublisher::class)->dispatch());
+        Http::assertNothingSent();
+        FacebookPublicationSlot::find(1)->update(['time'=>'11:00']); Carbon::setTestNow(now()->addHour());
+        $this->assertSame(1,app(FacebookPublisher::class)->dispatch());
+        $this->assertSame(0,app(FacebookPublisher::class)->dispatch());
+        $this->assertNotNull($legacy->fresh()); Http::assertSentCount(1);
     }
 
     public function test_dispatch_does_not_replay_missed_times_or_publish_before_first_manual()
@@ -508,7 +598,7 @@ class FacebookPublicationsTest extends TestCase
         $data=$this->payload(); $data['slots'][1]['product_count']=3;
         $this->post(route('facebook.save'),$data)->assertRedirect();
         $this->assertEquals(3,FacebookPublicationSlot::find(1)->product_count);
-        foreach ([0,11,'abc'] as $count) {
+        foreach ([0,21,'abc'] as $count) {
             $data['slots'][1]['product_count']=$count;
             $this->postJson(route('facebook.save'),$data)->assertStatus(422);
         }
@@ -769,6 +859,25 @@ class FacebookPublicationsTest extends TestCase
         $this->assertCount(3,$row->items); Http::assertNothingSent();
     }
 
+    public function test_automatic_rules_rotate_previous_day_and_expensive_orders_by_price()
+    {
+        $a=$this->product(['precio_venta'=>900]);
+        $b=$this->product(['precio_venta'=>600]);
+        $c=$this->product(['precio_venta'=>300]);
+        $slot=FacebookPublicationSlot::find(1);
+        $slot->update(['rule'=>'expensive','product_count'=>2]);
+        $first=$this->preview();
+        $this->assertEquals([$a->id,$b->id],$first->items->pluck('product_id')->all());
+        $first->update(['status'=>'published','published_at'=>now()->subDay()]);
+        foreach (['newest','category','unseen','varied','mixed','expensive'] as $rule) {
+            $slot->update(['rule'=>$rule,'product_count'=>1]);
+            $this->assertEquals($c->id,$this->preview()->product_id,$rule);
+        }
+        $slot->update(['rule'=>'expensive','product_count'=>3]);
+        $this->assertCount(3,$this->preview()->items);
+        Http::assertNothingSent();
+    }
+
     public function test_varied_selection_can_fill_from_one_category_and_honors_cooldown()
     {
         DB::table('categorias')->insert(['id'=>2,'cNombreCategoria'=>'CADENAS']);
@@ -1011,6 +1120,47 @@ class FacebookPublicationsTest extends TestCase
         $expected=array_map(function($product){return $product->id;},array_slice(array_reverse($eligible),0,10));
         $this->assertSame($expected,array_map('intval',$row->items->pluck('product_id')->all()));
         $this->assertCount(10,$row->items);
+        Http::assertNothingSent();
+    }
+
+    public function test_twenty_products_can_be_selected_manually_and_automatically_and_sent_together()
+    {
+        $ids=[];
+        for($index=0;$index<20;$index++) $ids[]=$this->product(['descripcion'=>'Pieza '.$index])->id;
+        $data=$this->payload(); $data['post_template']='✨ Descubre {cantidad} piezas en {tienda}.';
+        $data['slots'][1]=array_merge($data['slots'][1],['rule'=>'manual','product_ids'=>$ids,'product_count'=>20]);
+        $data['slots'][2]=array_merge($data['slots'][2],['rule'=>'newest','product_count'=>20]);
+        $this->post(route('facebook.save'),$data)->assertRedirect();
+        $this->assertCount(20,FacebookPublicationSlot::find(1)->productIds());
+        $automatic=app(FacebookPublisher::class)->preview(FacebookPublicationSlot::find(2),1);
+        $this->assertCount(20,$automatic->items);
+        $row=$this->preview(); $this->fakeMulti();
+        $published=app(FacebookPublisher::class)->publishPreview($row->id,1,false);
+        $this->assertSame('published',$published->status);
+        $this->assertSame(20,$published->items()->whereNotNull('facebook_photo_id')->count());
+        Http::assertSentCount(21);
+        $feed=Http::recorded(function($request){return strpos($request->url(),'/feed')!==false;})->first()[0];
+        $this->assertCount(20,json_decode($feed['attached_media'],true));
+        $this->assertSame(13,$published->reviewWaitMinutes());
+        $data['slots'][1]['product_ids'][]=$this->product()->id;
+        $this->postJson(route('facebook.save'),$data)->assertStatus(422);
+    }
+
+    public function test_history_paginates_on_server_and_returns_only_history_for_ajax()
+    {
+        for ($index=1;$index<=25;$index++) FacebookPublication::create([
+            'occurrence_key'=>'history-'.$index,'origin'=>'manual','status'=>'skipped','reason'=>'Prueba de historial',
+        ]);
+        FacebookPublication::create(['occurrence_key'=>'unused-preview','origin'=>'manual','status'=>'draft']);
+        $this->get(route('facebook.history',['history_page'=>2,'history_per_page'=>10]),['X-Requested-With'=>'XMLHttpRequest'])
+            ->assertOk()->assertDontSee('fb-settings-form')->assertViewHas('history',function($history){
+                return $history->total()===25 && $history->perPage()===10 && $history->currentPage()===2
+                    && $history->getCollection()->pluck('id')->all()===range(15,6);
+            });
+        $this->get(route('facebook.history',['history_page'=>2,'history_per_page'=>10]))->assertRedirect(route('facebook.index').'?history_page=2&history_per_page=10#fb-history');
+        $this->getJson(route('facebook.history',['history_per_page'=>10000]))->assertStatus(422);
+        $user=User::create(['name'=>'Sin permiso','email'=>'history@test.local','password'=>'test']);
+        $this->actingAs($user)->getJson(route('facebook.history'))->assertStatus(403);
         Http::assertNothingSent();
     }
 }

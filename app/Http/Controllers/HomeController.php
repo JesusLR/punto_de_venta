@@ -437,6 +437,11 @@ class HomeController extends Controller
                 ->toArray();
 
             $readApartados = $readNotifications['apartado_inactivo'] ?? [];
+            if (\Auth::user()->hasPermission('manage_facebook') && \Illuminate\Support\Facades\Schema::hasTable('facebook_automation_reports')) {
+                foreach (app(\App\Services\FacebookAutomationReport::class)->notifications() as $notification) {
+                    if (!in_array($notification['id'], $readNotifications[$notification['type']] ?? [])) $notifications[] = $notification;
+                }
+            }
             $readProducts = $readNotifications['stock_bajo'] ?? [];
 
             // 1. Apartados Inactivos (Reminders)

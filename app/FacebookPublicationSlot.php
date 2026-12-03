@@ -5,8 +5,9 @@ use Illuminate\Database\Eloquent\Model;
 
 class FacebookPublicationSlot extends Model
 {
+    public const MAX_PRODUCTS = 20;
     protected $guarded = [];
-    protected $casts = ['enabled' => 'boolean', 'category_ids' => 'array', 'product_ids' => 'array', 'material_ids' => 'array'];
+    protected $casts = ['enabled' => 'boolean', 'category_ids' => 'array', 'product_ids' => 'array', 'material_ids' => 'array', 'template_ids' => 'array'];
 
     public function materialIds(): array
     {

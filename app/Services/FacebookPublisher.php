@@ -19,13 +19,13 @@ class FacebookPublisher
 
     public function preview(FacebookPublicationSlot $slot, int $userId): FacebookPublication
     {
-        $settings = FacebookPublicationSetting::findOrFail(1);
+        $settings = app(FacebookTemplateRotation::class)->settings($slot);
         $snapshot = $this->catalog->select($slot, $settings);
         return $this->createPublication([
             'occurrence_key' => 'manual:'.Str::uuid(), 'slot_id' => $slot->id, 'origin' => 'manual',
             'user_id' => $userId, 'status' => $snapshot ? 'draft' : 'skipped',
             'reason' => $snapshot ? null : $this->emptyReason($slot), 'expires_at' => now()->addMinutes(15),
-        ], $snapshot);
+        ] + app(FacebookTemplateRotation::class)->snapshot($settings), $snapshot);
     }
 
     private function createPublication(array $attributes, ?array $snapshot): FacebookPublication
@@ -59,20 +59,26 @@ class FacebookPublisher
                 if (!$settings->enabled) return null;
                 $current = FacebookPublicationSlot::find($slot->id);
                 if (!$current || !$current->enabled || $current->time !== $local->format('H:i')) return null;
-                // Stable per slot/day, including after changing the time. DB UNIQUE backs the row lock.
-                $key = 'scheduled:'.$current->id.':'.$local->format('Y-m-d');
+                // A new time is a new occurrence; repeated cron ticks at that time stay idempotent.
+                $dailyKey = 'scheduled:'.$current->id.':'.$local->format('Y-m-d');
+                $key = $dailyKey.':'.$current->time;
                 if (FacebookPublication::where('occurrence_key', $key)->exists()) return null;
+                // On upgrade, do not repeat an old-format occurrence from this same minute.
+                $legacy = FacebookPublication::where('occurrence_key', $dailyKey)->first();
+                if ($legacy && $legacy->created_at
+                    && $legacy->created_at->copy()->timezone('America/Mexico_City')->format('Y-m-d H:i') === $local->format('Y-m-d H:i')) return null;
                 $reason = null;
                 if (!$this->client->ready()) $reason = 'Envío real deshabilitado o configuración del servidor incompleta.';
                 elseif (!FacebookPublication::hasFirstManual()) $reason = 'Falta la primera publicación manual confirmada para esta página.';
                 elseif (FacebookPublication::where('status', 'uncertain')->exists()) $reason = 'Hay un envío incierto pendiente de revisión. No se realizaron envíos nuevos.';
+                $settings = app(FacebookTemplateRotation::class)->settings($current);
                 $snapshot = $reason ? null : $this->catalog->select($current, $settings);
                 $row = $this->createPublication([
                     'occurrence_key' => $key, 'slot_id' => $current->id, 'origin' => 'scheduled',
                     'status' => $snapshot ? 'uncertain' : 'skipped',
                     'reason' => $snapshot ? 'Envío reservado; resultado pendiente. No reintentar.' : ($reason ?: $this->emptyReason($current)),
                     'attempted_at' => $snapshot ? now() : null,
-                ], $snapshot);
+                ] + app(FacebookTemplateRotation::class)->snapshot($settings), $snapshot);
                 return $snapshot ? $row->id : null;
             });
             if ($id) { $this->send($id); $count++; }
@@ -117,7 +123,7 @@ class FacebookPublisher
                 }
                 $photos[] = ['path' => $photo['path'], 'caption' => $entry->caption, 'item_id' => $entry->id];
             }
-            if (count($photos) === 1 && !trim((string) FacebookPublicationSetting::findOrFail(1)->post_template)) {
+            if (count($photos) === 1 && !trim((string) ($row->snapshot_template !== null ? $row->snapshot_post_template : FacebookPublicationSetting::findOrFail(1)->post_template))) {
                 $result = $this->client->publish($photos[0]['path'], $row->caption);
                 if (isset($result['facebook_photo_id']) && $row->items->isNotEmpty()) $row->items->first()->update(['facebook_photo_id' => $result['facebook_photo_id']]);
             } else {
@@ -140,6 +146,7 @@ class FacebookPublisher
         $settings = FacebookPublicationSetting::findOrFail(1);
         $slot = FacebookPublicationSlot::find($row->slot_id);
         if (!$slot || ($row->origin === 'scheduled' && (!$settings->enabled || !$slot->enabled))) return false;
+        $settings = app(FacebookTemplateRotation::class)->settings($slot, $row);
         $entries = $row->items->isNotEmpty() ? $row->items : collect([$row]);
         if ($slot->rule === 'manual' && $entries->pluck('product_id')->map(function ($id) { return (int) $id; })->all() !== $slot->productIds()) return false;
         $snapshots = [];
@@ -160,7 +167,7 @@ class FacebookPublisher
             FacebookPublicationSetting::whereKey(1)->lockForUpdate()->firstOrFail();
             $row = FacebookPublication::whereKey($id)->lockForUpdate()->firstOrFail();
             if ($row->status !== 'uncertain' || !$row->reviewAvailableAt() || $row->reviewAvailableAt()->isFuture()) {
-                throw ValidationException::withMessages(['review' => 'Espera a que termine el plazo del envío: dos minutos para una foto y ocho para varias.']);
+                throw ValidationException::withMessages(['review' => 'Espera a que termine el plazo del envío indicado en el historial antes de revisarlo.']);
             }
             $row->update([
                 'status' => $facebookId ? 'published' : 'not_published', 'facebook_id' => $facebookId,
