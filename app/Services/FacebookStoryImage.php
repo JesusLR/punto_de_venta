@@ -30,22 +30,56 @@ class FacebookStoryImage
         $canvas=null; $path=null;
         try {
             $canvas=imagecreatetruecolor(1080,1920);
-            $ivory=imagecolorallocate($canvas,249,247,242);
             $white=imagecolorallocate($canvas,255,255,255);
             $ink=imagecolorallocate($canvas,35,47,61);
-            $gold=imagecolorallocate($canvas,155,122,64);
-            imagefill($canvas,0,0,$ivory);
-            imagefilledrectangle($canvas,64,395,1016,1395,$white);
-            imageline($canvas,100,340,980,340,$gold);
+            $gold=imagecolorallocate($canvas,154,119,62);
+            $champagne=imagecolorallocate($canvas,229,217,194);
+            $softGold=imagecolorallocate($canvas,225,203,163);
+            // A warm paper background and restrained jewellery-inspired details.
+            for ($y=0;$y<1920;$y++) {
+                $step=$y/1919;
+                $color=imagecolorallocate($canvas,(int)(251-7*$step),(int)(249-8*$step),(int)(245-10*$step));
+                imageline($canvas,0,$y,1079,$y,$color);
+            }
+            imagearc($canvas,-50,195,580,580,270,90,$champagne);
+            imagearc($canvas,-50,195,615,615,270,90,$champagne);
+            imagearc($canvas,1130,1730,600,600,90,270,$champagne);
+            imagearc($canvas,1130,1730,635,635,90,270,$champagne);
             $font=base_path('vendor/dompdf/dompdf/lib/fonts/DejaVuSans.ttf');
-            $this->text($canvas,config('app.name'),230,36,$gold,$font,2);
-            $this->text($canvas,'UNA PIEZA PARA TI',320,19,$ink,$font,1);
-            $scale=min(880/$info[0],940/$info[1]);
+            $serif=base_path('vendor/dompdf/dompdf/lib/fonts/DejaVuSerif.ttf');
+            if (!is_readable($serif)) $serif=$font;
+            $logoPath=public_path('img/apple-touch-icon.png');
+            $logo=is_readable($logoPath) ? @imagecreatefrompng($logoPath) : false;
+            if ($logo) {
+                imagecopyresampled($canvas,$logo,480,128,0,0,120,120,imagesx($logo),imagesy($logo));
+                imagedestroy($logo);
+            } else {
+                imagepolygon($canvas,[540,156,566,180,540,214,514,180],4,$gold);
+                imageline($canvas,514,180,566,180,$gold);
+                imageline($canvas,529,180,540,214,$gold);
+                imageline($canvas,551,180,540,214,$gold);
+            }
+            $this->text($canvas,config('app.name'),305,33,$ink,$serif,2);
+            $this->text($canvas,'DETALLES QUE ENAMORAN',397,17,$gold,$font,1);
+            imageline($canvas,325,425,490,425,$champagne);
+            imagefilledpolygon($canvas,[540,418,547,425,540,432,533,425],4,$gold);
+            imageline($canvas,590,425,755,425,$champagne);
+            $shadow=imagecolorallocate($canvas,231,226,217);
+            $this->rounded($canvas,64,463,1016,1341,42,$shadow);
+            $this->rounded($canvas,64,450,1016,1328,42,$champagne);
+            $this->rounded($canvas,66,452,1014,1326,40,$white);
+            $scale=min(884/$info[0],810/$info[1]);
             $w=(int)round($info[0]*$scale); $h=(int)round($info[1]*$scale);
-            imagecopyresampled($canvas,$photo,(int)((1080-$w)/2),395+(int)((1000-$h)/2),0,0,$w,$h,$info[0],$info[1]);
-            $this->text($canvas,$name,1480,30,$ink,$font,3);
-            if ($price !== '') $this->text($canvas,$price,1670,28,$gold,$font,1);
-            $this->text($canvas,'Escríbenos para conocer más',1770,22,$ink,$font,1);
+            imagecopyresampled($canvas,$photo,(int)((1080-$w)/2),450+(int)((878-$h)/2),0,0,$w,$h,$info[0],$info[1]);
+            $this->text($canvas,$name,1410,29,$ink,$serif,3);
+            if ($price !== '') {
+                $this->rounded($canvas,170,1560,910,1656,30,$ink);
+                $this->text($canvas,$price,1621,27,$softGold,$font,1);
+            } else {
+                imageline($canvas,440,1606,640,1606,$champagne);
+            }
+            $this->text($canvas,'¿TE GUSTÓ ESTA PIEZA?',1740,18,$gold,$font,1);
+            $this->text($canvas,'Escríbenos, será un gusto atenderte',1791,22,$ink,$font,1);
             $directory=storage_path('app/facebook-stories');
             if (!is_dir($directory) && !@mkdir($directory,0755,true) && !is_dir($directory)) throw new \RuntimeException('Storage unavailable');
             $file=(string)Str::uuid().'.jpg'; $path=$directory.'/'.$file;
@@ -75,6 +109,15 @@ class FacebookStoryImage
             while ($bounds[2]-$bounds[0]>920 && $actual>10) $bounds=imagettfbbox(--$actual,0,$font,$line);
             imagettftext($image,$actual,0,(int)((1080-($bounds[2]-$bounds[0]))/2),$y,$color,$font,$line);
             $y+=(int)($size*1.6);
+        }
+    }
+
+    private function rounded($image, int $left, int $top, int $right, int $bottom, int $radius, int $color): void
+    {
+        imagefilledrectangle($image,$left+$radius,$top,$right-$radius,$bottom,$color);
+        imagefilledrectangle($image,$left,$top+$radius,$right,$bottom-$radius,$color);
+        foreach ([[$left+$radius,$top+$radius],[$right-$radius,$top+$radius],[$left+$radius,$bottom-$radius],[$right-$radius,$bottom-$radius]] as $point) {
+            imagefilledellipse($image,$point[0],$point[1],$radius*2,$radius*2,$color);
         }
     }
 }
