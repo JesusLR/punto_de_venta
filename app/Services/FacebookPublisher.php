@@ -47,7 +47,7 @@ class FacebookPublisher
                     $product=Producto::with(['imagenesAdicionales','Materiales','Categorias'])->findOrFail($item['product_id']);
                     $photo=$this->catalog->photo($product);
                     if (!$photo) throw new \RuntimeException('Photo unavailable');
-                    $row->update(app(FacebookStoryImage::class)->create($photo['path'],$item['product_name'],$this->catalog->priceText($product,$settings)));
+                    $row->update(app(FacebookStoryImage::class)->create($photo['path'],$item['product_name'],$this->catalog->priceText($product,$settings),(string)optional($product->Materiales)->cNombreMaterial));
                 } catch (\Throwable $e) {
                     foreach ($rows as $prepared) $prepared->update(['status'=>'skipped','reason'=>'No se pudo preparar la imagen vertical. Revisa PHP GD, permisos de storage y tamaño de la foto (máximo 16 megapíxeles).']);
                     return $root->fresh();
