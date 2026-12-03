@@ -34,6 +34,22 @@ Auth::routes([
 
         Route::middleware("auth")
             ->group(function () {
+                Route::get('/facebook/publicaciones', 'FacebookPublicationController@index')->name('facebook.index');
+                Route::get('/facebook/publicaciones/historial', 'FacebookPublicationController@history')->name('facebook.history');
+                Route::get('/facebook/publicaciones/plantillas', 'FacebookMessageTemplateController@index')->name('facebook.templates.index');
+                Route::get('/facebook/publicaciones/plantillas/crear', 'FacebookMessageTemplateController@create')->name('facebook.templates.create');
+                Route::post('/facebook/publicaciones/plantillas', 'FacebookMessageTemplateController@store')->name('facebook.templates.store');
+                Route::get('/facebook/publicaciones/plantillas/{id}/editar', 'FacebookMessageTemplateController@edit')->name('facebook.templates.edit');
+                Route::get('/facebook/publicaciones/plantillas/{id}', 'FacebookMessageTemplateController@show')->name('facebook.templates.show');
+                Route::put('/facebook/publicaciones/plantillas/{id}', 'FacebookMessageTemplateController@update')->name('facebook.templates.update');
+                Route::delete('/facebook/publicaciones/plantillas/{id}', 'FacebookMessageTemplateController@destroy')->name('facebook.templates.destroy');
+                Route::get('/facebook/publicaciones/productos', 'FacebookPublicationController@products')->name('facebook.products');
+                Route::post('/facebook/publicaciones', 'FacebookPublicationController@save')->name('facebook.save');
+                Route::post('/facebook/publicaciones/preview', 'FacebookPublicationController@preview')->name('facebook.preview');
+                Route::get('/facebook/publicaciones/preview/{id}', 'FacebookPublicationController@show')->name('facebook.preview.show');
+                Route::get('/facebook/publicaciones/preview/{id}/foto', 'FacebookPublicationController@photo')->name('facebook.preview.photo');
+                Route::post('/facebook/publicaciones/preview/{id}/publicar', 'FacebookPublicationController@publish')->name('facebook.publish');
+                Route::post('/facebook/publicaciones/{id}/revisar', 'FacebookPublicationController@review')->name('facebook.review');
                 Route::resource("clientes", "ClientesController");
                 Route::resource("usuarios", "UserController")->parameters(["usuarios" => "user"]);
                 Route::resource("productos", "ProductosController");
@@ -150,6 +166,12 @@ Auth::routes([
                     Route::delete('/configuracion-general/egresos-automaticos/{id}', 'GeneralSettingController@destroyEgresoAutomatico')->name('general.egresos_automaticos.destroy');
                 });
 
+                // Typebot: opt-in conversations, separate from the legacy automatic bot.
+                Route::get('/whatsapp/typebot', 'WhatsAppTypebotController@index')->name('whatsapp.typebot.index');
+                Route::post('/whatsapp/typebot', 'WhatsAppTypebotController@save')->name('whatsapp.typebot.save');
+                Route::post('/whatsapp/typebot/state', 'WhatsAppTypebotController@state')->name('whatsapp.typebot.state');
+                Route::post('/whatsapp/typebot/exclude', 'WhatsAppTypebotController@exclude')->name('whatsapp.typebot.exclude');
+                Route::post('/whatsapp/typebot/webhook', 'WhatsAppTypebotController@webhook')->name('whatsapp.typebot.webhook');
                 // WhatsApp Chatbot & Live Chat
                 Route::get('/whatsapp/chat', 'WhatsAppSettingController@indexChat')->name('whatsapp.chat.index');
                 Route::get('/whatsapp/chat/conversations', 'WhatsAppSettingController@getConversations')->name('whatsapp.chat.conversations');

@@ -17,13 +17,13 @@ class OpenWaService
         return preg_match('~/api$~', $url) ? $url : $url.'/api';
     }
 
-    private function request(string $method, string $path = '', array $data = [], ?string $idempotency = null): Response
+    private function request(string $method, string $path = '', array $data = [], ?string $idempotency = null, int $timeout = 45): Response
     {
         $key = config('services.openwa.system_key');
         if (!$key) {
             throw new OpenWaException('Falta configurar OPENWA_SYSTEM_KEY para punto_de_venta en la conexión de WhatsApp.', 503);
         }
-        $client = Http::withToken($key)->acceptJson()->timeout(45)->withOptions(['connect_timeout' => 5, 'allow_redirects' => false]);
+        $client = Http::withToken($key)->acceptJson()->timeout($timeout)->withOptions(['connect_timeout' => 5, 'allow_redirects' => false]);
         if ($idempotency) $client = $client->withHeaders(['Idempotency-Key' => $idempotency]);
         try {
             $response = $client->send($method, $this->getBaseUrl().'/integrations/sessions'.$path, $data ? ['json' => $data] : []);
@@ -186,4 +186,18 @@ class OpenWaService
     {
         throw new OpenWaException('El centro de mensajes está deshabilitado por el momento.', 409);
     }
+    /** Used only after the Typebot opt-in gate; does not enable the legacy bot. */
+    public function sendIntegrationText(string $id, string $chatId, string $text, string $key): Response
+    {
+        if (!preg_match('/^[0-9]{5,30}@(c\.us|s\.whatsapp\.net|lid)$/D', $chatId) || $text === '' || mb_strlen($text) > 4000) throw new OpenWaException('Mensaje no válido.', 422);
+        $response = $this->request('POST', $this->sessionPath($id).'/conversations/text', ['chatId' => $chatId, 'text' => $text], $key, 8);
+        if (($response->json()['status'] ?? '') !== 'sent') throw new OpenWaException('Envío no confirmado.', 502);
+        return $response;
+    }
+
+    public function registerTypebotWebhook(string $id, string $url, string $secret): Response
+    {
+        return $this->request('POST', $this->sessionPath($id).'/webhook', ['url' => $url, 'secret' => $secret]);
+    }
+
 }

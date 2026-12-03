@@ -116,6 +116,9 @@ class RoleController extends Controller
                     case 'whatsapp':
                         $groupName = 'WhatsApp';
                         break;
+                    case 'facebook':
+                        $groupName = 'Publicaciones de Facebook';
+                        break;
                     case 'reparaciones':
                         $groupName = 'Reparaciones';
                         break;

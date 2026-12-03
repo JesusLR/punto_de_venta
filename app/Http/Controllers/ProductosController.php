@@ -28,6 +28,7 @@ use App\Categorias;
 use App\Materiales;
 use App\Proveedores;
 use Illuminate\Http\Request;
+use Illuminate\Support\Str;
 use Exception;
 use Maatwebsite\Excel\Facades\Excel;
 use App\Imports\importProductos;
@@ -86,6 +87,7 @@ class ProductosController extends Controller
      */
     public function store(Request $request)
     {
+        $request->validate(['img' => 'nullable|image|mimes:jpeg,jpg,png,gif,webp|max:2048']);
         $producto = new Producto();
         $producto->codigo_barras = $request->codigo_barras;
         $producto->descripcion = $request->descripcion;
@@ -95,17 +97,21 @@ class ProductosController extends Controller
         $producto->id_categoria = $request->id_categoria;
         $producto->id_material = $request->id_material;
         $producto->id_proveedor = $request->id_proveedor;
-        // $ext = $request->img->extension();
-        // $request->img->move(public_path('img/productos'), "producto_".$request->codigo_barras.".".$ext);
-        // $producto->img = "producto_".$request->codigo_barras.".".$ext;
         $producto->lActivo = 1;
+        $newImage = null;
         if ($request->hasFile('img')) {
-            $ext = $request->img->extension();
-            $request->img->move(public_path('img/productos'), "producto_".$request->codigo_barras.".".$ext);
-            $producto->img = "producto_".$request->codigo_barras.".".$ext;
+            // Barcodes are reusable; filenames must never be shared by separate uploads.
+            $newImage = 'producto_'.Str::uuid().'.'.$request->file('img')->extension();
+            $request->file('img')->move(public_path('img/productos'), $newImage);
+            $producto->img = $newImage;
         }
 
-        $producto->save();
+        try {
+            $producto->save();
+        } catch (\Throwable $exception) {
+            if ($newImage) @unlink(public_path('img/productos/'.$newImage));
+            throw $exception;
+        }
         return redirect()->route("productos.index")->with("mensaje", "Producto guardado");
     }
 
@@ -150,6 +156,7 @@ class ProductosController extends Controller
      */
     public function update(Request $request, Producto $producto)
     {
+        $request->validate(['img' => 'nullable|image|mimes:jpeg,jpg,png,gif,webp|max:2048']);
         $producto = Producto::where('id', $producto->id)->first();
         $producto->codigo_barras = $request->codigo_barras;
         $producto->descripcion = $request->descripcion;
@@ -160,13 +167,19 @@ class ProductosController extends Controller
         $producto->id_material = $request->id_material;
         $producto->id_proveedor = $request->id_proveedor;
 
-        if(isset($request->img)){
-            $ext = $request->img->extension();
-            $request->img->move(public_path('img/productos'), "producto_".$request->codigo_barras.".".$ext);
-            $producto->img = "producto_".$request->codigo_barras.".".$ext;
+        $newImage = null;
+        if ($request->hasFile('img')) {
+            $newImage = 'producto_'.Str::uuid().'.'.$request->file('img')->extension();
+            $request->file('img')->move(public_path('img/productos'), $newImage);
+            $producto->img = $newImage;
         }
 
-        $producto->save();
+        try {
+            $producto->save();
+        } catch (\Throwable $exception) {
+            if ($newImage) @unlink(public_path('img/productos/'.$newImage));
+            throw $exception;
+        }
 
         return redirect()->route("productos.index")->with("mensaje", "Producto actualizado");
     }

@@ -108,7 +108,7 @@
 .boutique-site .search-input-wrapper { position:relative; flex:1; min-width:220px; }
 .boutique-site .search-input-wrapper > i { position:absolute; left:15px; top:18px; color:var(--gold); font-size:13px; }
 .boutique-site #catalogSearch { width:100%; padding:12px 16px 12px 42px; border:1px solid var(--line); border-radius:999px; background:#fffdf8; font-size:16px; color:var(--ink); height:49px; border-color:#e5dfd3; box-shadow:0 5px 18px rgba(62,49,29,.025); }
-.boutique-site #catalogSort { height:49px; border:1px solid var(--line); background:transparent; padding:0 30px 0 12px; font-size:13px; color:var(--ink); max-width:100%; border-radius:999px; }
+.boutique-site #catalogSort,.boutique-site #catalogMaterial { height:49px; border:1px solid var(--line); background:transparent; padding:0 30px 0 12px; font-size:13px; color:var(--ink); max-width:100%; border-radius:999px; }
 .boutique-site .btn-clear-filters { background:none; border:0; font-size:13px; color:var(--muted); padding:15px 8px; }
 .boutique-site .categories-section { margin-bottom:30px; }
 .boutique-site .categories-wrapper { display:flex; gap:8px; overflow-x:auto; padding:0 0 10px; scrollbar-width:thin; }
@@ -187,7 +187,7 @@
  .boutique-site .catalog-subtitle { font-size:14px; }
  .boutique-site .search-input-wrapper { flex-basis:100%; }
  .boutique-site .search-controls { gap:10px; }
- .boutique-site #catalogSort { flex:1; }
+ .boutique-site #catalogSort,.boutique-site #catalogMaterial { flex:1; min-width:150px; }
  .boutique-site .products-grid { grid-template-columns:repeat(2,minmax(0,1fr)); gap:22px 15px; }
  .boutique-site .jewel-title { font-size:21px; min-height:50px; }
  .boutique-site .jewel-meta { align-items:flex-start; flex-direction:column; }

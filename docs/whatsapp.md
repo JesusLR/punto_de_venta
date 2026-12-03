@@ -64,3 +64,8 @@ El registro y reinicio de producción no se realizaron desde este equipo.
   respuestas automáticas quedan desactivadas también en el servidor. Las rutas
   de envío genéricas anteriores requieren autenticación API y permiso de configuración.
 - Las pruebas usan SQLite en memoria y HTTP simulado; no envían mensajes reales.
+
+
+## Chatbot por solicitud con Typebot
+
+Consulta [typebot.md](typebot.md). El bot antiguo no se utiliza en el receptor de webhooks nuevo.
