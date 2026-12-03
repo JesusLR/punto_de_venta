@@ -179,6 +179,8 @@ El módulo **Configuraciones → Publicaciones de Facebook** permite seleccionar
 
 Consulta [configuración de Meta, migración, despliegue en Ubuntu, cron y primera publicación controlada](docs/publicaciones-facebook.md). Las credenciales se configuran únicamente en el servidor; hay un [ejemplo sin secretos](docs/facebook.env.example).
 
+Cada horario puede enviar publicaciones, historias o ambas. Las historias usan una imagen vertical privada por pieza, con foto completa, nombre, marca y precio opcional; requieren PHP GD con FreeType. Se pueden previsualizar y simular, y cada entrega conserva su propio estado e ID de Facebook en el historial. Los horarios existentes mantienen solo publicaciones hasta cambiar su destino.
+
 ## Pruebas
 
 Las pruebas están configuradas con SQLite en memoria. Habilitar `pdo_sqlite` en el PHP de consola y ejecutar:

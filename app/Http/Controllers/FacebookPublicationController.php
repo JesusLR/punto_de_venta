@@ -70,6 +70,8 @@ class FacebookPublicationController extends Controller
             'slots.*.time' => 'required|date_format:H:i', 'slots.*.rule' => 'required|in:newest,category,unseen,varied,mixed,expensive,smart,manual',
             'slots.*.template_ids' => 'nullable|array|max:100',
             'slots.*.template_ids.*' => 'required|integer|exists:facebook_message_templates,id',
+            'slots.*.destination' => 'sometimes|required|in:feed,story,both',
+            'slots.*.story_count' => 'sometimes|required|integer|min:1|max:20',
             'slots.*.enabled' => 'required|boolean', 'slots.*.category_id' => 'nullable|integer|exists:categorias,id',
             'slots.*.product_count' => 'sometimes|required|integer|min:1|max:'.FacebookPublicationSlot::MAX_PRODUCTS,
             'slots.*.category_mode' => 'sometimes|required|in:all,selected',
@@ -87,6 +89,9 @@ class FacebookPublicationController extends Controller
         if ($given !== $ids) abort(422);
         $times = [];
         foreach ($data['slots'] as $slot) {
+            if (isset($slot['destination']) && $slot['destination'] !== 'feed' && !app(\App\Services\FacebookStoryImage::class)->available()) {
+                throw ValidationException::withMessages(['slots'=>'Para generar historias instala PHP GD con soporte FreeType en el servidor.']);
+            }
             if (($slot['material_mode'] ?? null) === 'selected' && empty($slot['material_ids'])) {
                 throw ValidationException::withMessages(['slots' => 'Marca al menos un material o elige Todos los materiales.']);
             }
@@ -135,7 +140,7 @@ class FacebookPublicationController extends Controller
                     }
                 }
                 $slot['template_ids'] = array_values(array_unique(array_map('intval',$slot['template_ids'] ?? [])));
-                $storedSlot->update(collect($slot)->only(['time', 'rule', 'enabled', 'category_id', 'category_ids', 'material_ids', 'product_count', 'product_ids', 'template_ids'])->all());
+                $storedSlot->update(collect($slot)->only(['time', 'rule', 'enabled', 'category_id', 'category_ids', 'material_ids', 'product_count', 'product_ids', 'template_ids', 'destination', 'story_count'])->all());
             }
         });
         return redirect()->route('facebook.index')->with('mensaje', 'Configuración guardada. Zona horaria: America/Mexico_City.');
@@ -166,19 +171,26 @@ class FacebookPublicationController extends Controller
 
     private function ownedPreview(int $id, Request $request): FacebookPublication
     {
-        $row = FacebookPublication::with('items')->findOrFail($id);
+        $row = FacebookPublication::with(['items','deliveries.items'])->findOrFail($id);
         if ($row->origin !== 'manual' || $row->user_id !== (int) $request->user()->id) abort(403);
         return $row;
     }
 
     public function show(int $id, Request $request, FacebookPhotoClient $client)
     {
-        return view('facebook.preview', ['preview' => $this->ownedPreview($id, $request), 'ready' => $client->ready()]);
+        $row=$this->ownedPreview($id,$request);
+        if ($row->parent_publication_id) return redirect()->route('facebook.preview.show',$row->parent_publication_id);
+        return view('facebook.preview', ['preview' => $row, 'ready' => $client->ready()]);
     }
 
     public function photo(int $id, Request $request, FacebookCatalog $catalog)
     {
         $row = $this->ownedPreview($id, $request);
+        if ($row->destination === 'story') {
+            $path=app(\App\Services\FacebookStoryImage::class)->path($row);
+            if (!$path || $request->filled('item')) abort(404);
+            return response()->file($path,['Content-Type'=>'image/jpeg','Cache-Control'=>'private, no-store','X-Content-Type-Options'=>'nosniff']);
+        }
         $entry = $row;
         if ($row->items->isNotEmpty()) {
             $entry = $request->filled('item') ? $row->items->firstWhere('id', $request->input('item')) : $row->items->first();
@@ -192,9 +204,11 @@ class FacebookPublicationController extends Controller
 
     public function publish(int $id, Request $request, FacebookPublisher $publisher)
     {
-        $data = $request->validate(['action' => 'required|in:simulate,live', 'confirmation' => 'required_if:action,live|in:PUBLICAR']);
-        $row = $publisher->publishPreview($id, (int) $request->user()->id, $data['action'] === 'simulate');
-        return redirect()->route('facebook.preview.show', $row->id)->with('mensaje', FacebookPublication::LABELS[$row->status].'. '.$row->reason);
+        $data = $request->validate(['action' => 'required|in:simulate,live', 'confirmation' => 'required_if:action,live|in:PUBLICAR', 'target'=>'sometimes|required|in:feed,story,both']);
+        $row = $publisher->publishPreview($id, (int) $request->user()->id, $data['action'] === 'simulate', $data['target'] ?? 'both');
+        $message=FacebookPublication::LABELS[$row->status].'. '.$row->reason;
+        if ($row->deliveries()->exists()) $message='Selección procesada. Revisa los resultados individuales. Los destinos no seleccionados conservan su estado y pueden enviarse mientras su vista previa siga vigente.';
+        return redirect()->route('facebook.preview.show', $row->id)->with('mensaje', $message);
     }
 
     public function review(int $id, Request $request, FacebookPublisher $publisher)

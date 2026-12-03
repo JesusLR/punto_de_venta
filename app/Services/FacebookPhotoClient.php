@@ -135,6 +135,39 @@ class FacebookPhotoClient
         }
     }
 
+    public function publishStory(string $path, callable $recordUpload, callable $stillValid): array
+    {
+        if (!$this->ready()) return ['status'=>'failed','reason'=>'Envío real deshabilitado o configuración del servidor incompleta.'];
+        $base='https://graph.facebook.com/'.config('facebook_publications.version').'/'.config('facebook_publications.page_id');
+        try {
+            if (!$stillValid()) return ['status'=>'skipped','reason'=>'Cambió la pieza antes de cargar la historia.'];
+            $stream=@fopen($path,'rb');
+            if (!$stream) return ['status'=>'skipped','reason'=>'No se pudo leer la imagen de la historia.'];
+            try {
+                // A fresh unpublished photo per story; never reuse a feed media ID.
+                $response=Http::withToken(config('facebook_publications.page_token'))->acceptJson()
+                    ->withOptions(['connect_timeout'=>5,'timeout'=>30,'allow_redirects'=>false])
+                    ->attach('source',$stream,basename($path))->post($base.'/photos',['published'=>'false']);
+            } finally { if (is_resource($stream)) fclose($stream); }
+            $data=$response->json();
+            if (!$response->successful() || !is_array($data) || isset($data['error']) || !isset($data['id']) || !is_scalar($data['id']) || !preg_match('/^[0-9]{1,50}$/D',(string)$data['id'])) return $this->multiFailure($response);
+            $photoId=(string)$data['id'];
+            $recordUpload($photoId);
+            if (!$this->ready() || !$stillValid()) return ['status'=>'skipped','reason'=>'Cambió la pieza o configuración tras cargar la foto. No se publicó la historia.'];
+            $response=Http::withToken(config('facebook_publications.page_token'))->acceptJson()->asForm()
+                ->withOptions(['connect_timeout'=>5,'timeout'=>30,'allow_redirects'=>false])
+                ->post($base.'/photo_stories',['photo_id'=>$photoId]);
+            $data=$response->json();
+            if ($response->successful() && is_array($data) && !isset($data['error']) && ($data['success'] ?? null) === true
+                && isset($data['post_id']) && is_scalar($data['post_id']) && preg_match('/^[0-9]+(?:_[0-9]+)?$/D',(string)$data['post_id'])) {
+                return ['status'=>'published','facebook_id'=>(string)$data['post_id'],'facebook_photo_id'=>$photoId,'reason'=>null];
+            }
+            return $this->multiFailure($response);
+        } catch (\Throwable $e) {
+            return ['status'=>'uncertain','reason'=>'No se confirmó el resultado de la historia. Revisa Facebook; no se reintentará automáticamente.'];
+        }
+    }
+
     private function multiFailure($response): array
     {
         $data = $response->json();

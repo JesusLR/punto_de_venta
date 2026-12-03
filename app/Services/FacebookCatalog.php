@@ -54,12 +54,7 @@ class FacebookCatalog
         if (!$photo) return null;
         $category = optional($product->Categorias)->cNombreCategoria;
         $material = optional($product->Materiales)->cNombreMaterial;
-        $price = '';
-        // Match the public catalogue's existing gold-price policy.
-        if ($settings->show_price) {
-            $price = $material === 'ORO' && $category !== 'BROQUEL' ? 'Precio: consultar' : 'Precio: $'.number_format((float) $product->precio_venta, 2).' MXN';
-            if ((float) $product->precio_venta < 10) $price = 'Precio: Puede variar';
-        }
+        $price = $this->priceText($product, $settings);
         $values = [
             'descripcion' => mb_substr(trim($product->descripcion), 0, 1500),
             'codigo' => (string) $product->codigo_barras,
@@ -75,6 +70,14 @@ class FacebookCatalog
             'page_id' => (string) config('facebook_publications.page_id'),
             'fingerprint' => hash('sha256', json_encode([$product->id, $caption, $photo['hash'], $photo['name'], config('facebook_publications.page_id'), config('facebook_publications.version')])),
         ];
+    }
+
+    public function priceText(Producto $product, FacebookPublicationSetting $settings): string
+    {
+        if (!$settings->show_price) return '';
+        if ((float)$product->precio_venta < 10) return 'Precio: Puede variar';
+        if (optional($product->Materiales)->cNombreMaterial === 'ORO' && optional($product->Categorias)->cNombreCategoria !== 'BROQUEL') return 'Precio: consultar';
+        return 'Precio: $'.number_format((float)$product->precio_venta,2).' MXN';
     }
 
     public function select(FacebookPublicationSlot $slot, FacebookPublicationSetting $settings): ?array
@@ -104,11 +107,7 @@ class FacebookCatalog
         if ($slot->materialIds()) $query->whereIn('productos.id_material', $slot->materialIds());
         if ($slot->rule === 'smart') return $this->selectSmart($slot, $settings);
         // Rotate against the last successful publication on an earlier local day.
-        $previous = FacebookPublication::with('items')->where('slot_id', $slot->id)
-            ->where('status', 'published')->where('published_at', '<', now()->timezone('America/Mexico_City')->startOfDay()->utc())
-            ->orderBy('published_at', 'desc')->orderBy('id', 'desc')->first();
-        $previousIds = $previous ? $previous->items->pluck('product_id')->filter()->all() : [];
-        if ($previous && !$previousIds && $previous->product_id) $previousIds = [$previous->product_id];
+        $previousIds = $this->previousProductIds($slot);
         if ($previousIds) $query->orderByRaw('CASE WHEN productos.id IN ('.implode(',', array_fill(0, count($previousIds), '?')).') THEN 1 ELSE 0 END', $previousIds);
         if ($slot->rule === 'newest') $query->orderBy('productos.created_at', 'desc');
         elseif ($slot->rule === 'expensive') $query->orderBy('productos.precio_venta', 'desc');
@@ -192,10 +191,7 @@ class FacebookCatalog
         $products->whereNotIn('productos.id',$reserved);
         if ($slot->categoryIds()) $products->whereIn('productos.id_categoria', $slot->categoryIds());
         if ($slot->materialIds()) $products->whereIn('productos.id_material', $slot->materialIds());
-        $previous = FacebookPublication::with('items')->where('slot_id',$slot->id)->where('status','published')
-            ->where('published_at','<',now()->timezone('America/Mexico_City')->startOfDay()->utc())->orderBy('published_at','desc')->orderBy('id','desc')->first();
-        $previousIds = $previous ? $previous->items->pluck('product_id')->filter()->all() : [];
-        if ($previous && !$previousIds && $previous->product_id) $previousIds = [$previous->product_id];
+        $previousIds = $this->previousProductIds($slot);
         if ($previousIds) $products->orderByRaw('CASE WHEN productos.id IN ('.implode(',',array_fill(0,count($previousIds),'?')).') THEN 1 ELSE 0 END',$previousIds);
         $products->orderBy('sales.units','desc')->orderBy('productos.id','desc');
         $best = [];
@@ -225,6 +221,22 @@ class FacebookCatalog
             }
         }
         return $this->combine(array_values($selected),$settings);
+    }
+
+    private function previousProductIds(FacebookPublicationSlot $slot): array
+    {
+        $day=now()->timezone('America/Mexico_City')->startOfDay()->utc();
+        $previous=FacebookPublication::where('slot_id',$slot->id)->where('status','published')->where('published_at','<',$day)
+            ->orderBy('published_at','desc')->orderBy('id','desc')->first();
+        if (!$previous) return [];
+        $rootId=$previous->parent_publication_id ?: $previous->id;
+        $group=FacebookPublication::where(function ($query) use ($rootId) { $query->where('id',$rootId)->orWhere('parent_publication_id',$rootId); })
+            ->where('status','published')->where('published_at','<',$day)->with('items')->get();
+        $ids=[];
+        foreach ($group as $row) {
+            foreach ($row->items->isNotEmpty() ? $row->items : collect([$row]) as $item) if ($item->product_id) $ids[]=(int)$item->product_id;
+        }
+        return array_values(array_unique($ids));
     }
 
     public function combine(array $items, ?FacebookPublicationSetting $settings = null): ?array

@@ -1,7 +1,7 @@
 @extends('maestra')
 @section('titulo', 'Publicaciones de Facebook')
 @section('contenido')
-<link rel="stylesheet" href="{{ asset('css/facebook-publications.css') }}?v=1">
+<link rel="stylesheet" href="{{ asset('css/facebook-publications.css') }}?v=stories-1">
 <div class="container-fluid px-0 px-md-3 facebook-module fb-studio">
     <header class="fb-hero"><div><span class="fb-eyebrow">EL CATÁLOGO, MÁS CERCA DE TUS CLIENTES</span><h1>Publicaciones de Facebook</h1><p>Elige las piezas, prepara tu mensaje y comparte el brillo de tu joyería.</p><div class="fb-hero-tags"><span><i class="far fa-clock" aria-hidden="true"></i> Ciudad de México</span><span><i class="far fa-images" aria-hidden="true"></i> Hasta 20 piezas por publicación</span></div></div><div class="fb-hero-mark" aria-hidden="true"><i class="fab fa-facebook-f"></i><span class="fb-spark">✧</span></div></header>
     <nav class="fb-section-nav" aria-label="Secciones de publicaciones"><a href="#fb-programming"><i class="far fa-calendar-alt" aria-hidden="true"></i>Programación</a><a href="#fb-messages"><i class="far fa-comment-alt" aria-hidden="true"></i>Mensajes y plantillas</a><a href="#fb-preview"><i class="far fa-eye" aria-hidden="true"></i>Vista previa</a><a href="#fb-history"><i class="fas fa-history" aria-hidden="true"></i>Historial</a></nav>
@@ -25,7 +25,7 @@
         @foreach($slots as $slot)
             <article class="fb-slot-card"><div class="fb-slot-heading"><span class="fb-slot-number">{{ str_pad($loop->iteration,2,'0',STR_PAD_LEFT) }}</span><h3>Horario {{ $loop->iteration }}</h3><span class="fb-badge {{ $slot->enabled ? 'fb-badge-success' : 'fb-badge-neutral' }}">{{ $slot->enabled ? 'Activo' : 'Pausado' }}</span></div>
             <div class="fb-slot-top"><div><label for="fb-time-{{ $slot->id }}">Hora de publicación</label><input class="form-control fb-time-input" id="fb-time-{{ $slot->id }}" type="time" name="slots[{{ $slot->id }}][time]" value="{{ old('slots.'.$slot->id.'.time',$slot->time) }}" required></div><div><label for="fb-slot-enabled-{{ $slot->id }}">Estado del horario</label><select class="form-control" id="fb-slot-enabled-{{ $slot->id }}" name="slots[{{ $slot->id }}][enabled]"><option value="1" {{ old('slots.'.$slot->id.'.enabled',$slot->enabled)?'selected':'' }}>Activo</option><option value="0" {{ !old('slots.'.$slot->id.'.enabled',$slot->enabled)?'selected':'' }}>Pausado</option></select></div></div>
-            <div class="fb-slot-field"><label for="fb-rule-{{ $slot->id }}">Cómo elegir las piezas</label><select class="form-control fb-selection-rule" id="fb-rule-{{ $slot->id }}" name="slots[{{ $slot->id }}][rule]">@foreach(['newest'=>'Recién agregado','category'=>'Del catálogo','unseen'=>'Más tiempo sin aparecer','varied'=>'Selección variada','mixed'=>'Un poco de todo','expensive'=>'Mayor precio','smart'=>'Novedades + más vendidos + catálogo','manual'=>'Selección manual'] as $rule=>$label)<option value="{{ $rule }}" {{ old('slots.'.$slot->id.'.rule',$slot->rule)===$rule?'selected':'' }}>{{ $label }}</option>@endforeach</select>@include('facebook.manual-picker')</div>@include('facebook.slot-templates')
+            <div class="fb-slot-field"><label for="fb-rule-{{ $slot->id }}">Cómo elegir las piezas</label><select class="form-control fb-selection-rule" id="fb-rule-{{ $slot->id }}" name="slots[{{ $slot->id }}][rule]">@foreach(['newest'=>'Recién agregado','category'=>'Del catálogo','unseen'=>'Más tiempo sin aparecer','varied'=>'Selección variada','mixed'=>'Un poco de todo','expensive'=>'Mayor precio','smart'=>'Novedades + más vendidos + catálogo','manual'=>'Selección manual'] as $rule=>$label)<option value="{{ $rule }}" {{ old('slots.'.$slot->id.'.rule',$slot->rule)===$rule?'selected':'' }}>{{ $label }}</option>@endforeach</select>@include('facebook.manual-picker')</div>@include('facebook.slot-templates')@include('facebook.slot-destination')
             <div class="fb-slot-field">
                 @php
                     $selectedCategories = array_map('intval', (array) old('slots.'.$slot->id.'.category_ids', $slot->categoryIds()));
@@ -60,5 +60,5 @@
     </div><p class="fb-preview-footnote"><i class="far fa-clock" aria-hidden="true"></i> Cada vista previa se conserva durante 15 minutos.</p></section>
     @include('facebook.history')
 </div>
-<script src="{{ asset('js/facebook-publications.js') }}?v=history-server-1" defer></script>
+<script src="{{ asset('js/facebook-publications.js') }}?v=stories-1" defer></script>
 @endsection

@@ -52,6 +52,8 @@ class FacebookPublicationsTest extends TestCase
         (new \AddFacebookSlotMaterials)->up();
         require_once database_path('migrations/2026_12_03_000001_add_facebook_automation.php');
         (new \AddFacebookAutomation)->up();
+        require_once database_path('migrations/2026_12_03_000002_add_facebook_stories.php');
+        (new \AddFacebookStories)->up();
         // Existing tests also cover compatibility with the earlier single-template format.
         FacebookPublicationSetting::find(1)->update(['post_template'=>null]);
         $this->admin = User::create(['name' => 'Admin', 'email' => 'admin@test.local', 'password' => 'test']);
@@ -69,6 +71,12 @@ class FacebookPublicationsTest extends TestCase
 
     protected function tearDown(): void
     {
+        foreach (Schema::hasColumn('facebook_publications','story_asset') ? FacebookPublication::whereNotNull('story_asset')->pluck('story_asset') : [] as $asset) {
+            if (preg_match('/^[a-f0-9-]+\.jpg$/D',$asset)) {
+                $path=storage_path('app/facebook-stories/'.$asset);
+                if (is_file($path)) unlink($path);
+            }
+        }
         Carbon::setTestNow();
         parent::tearDown(); gc_collect_cycles();
         if ($this->root) {
@@ -578,6 +586,135 @@ class FacebookPublicationsTest extends TestCase
     {
         FacebookPublicationSlot::find(1)->update(['product_count'=>$count]);
         return $this->preview();
+    }
+
+    private function storyPreview(string $destination='story', int $count=2): FacebookPublication
+    {
+        $this->assertTrue(app(\App\Services\FacebookStoryImage::class)->available());
+        $image=imagecreatetruecolor(120,180); imagefill($image,0,0,imagecolorallocate($image,230,210,180));
+        imagepng($image,$this->root.'/img/productos/photo.png'); imagedestroy($image);
+        for ($i=0;$i<$count;$i++) $this->product(['descripcion'=>'Pieza de prueba '.$i]);
+        FacebookPublicationSlot::find(1)->update(['destination'=>$destination,'story_count'=>$count,'product_count'=>$count]);
+        return $this->preview();
+    }
+
+    private function fakeStories(?callable $extra=null): void
+    {
+        config(['facebook_publications.allow_live'=>true]);
+        Http::swap(new \Illuminate\Http\Client\Factory);
+        $uploads=0; $stories=0;
+        Http::fake(function ($request) use (&$uploads,&$stories,$extra) {
+            if (substr($request->url(),-7)==='/photos') $uploads++;
+            if (substr($request->url(),-14)==='/photo_stories') $stories++;
+            if ($extra && ($response=$extra($request,$uploads,$stories))) return $response;
+            if (substr($request->url(),-14)==='/photo_stories') return Http::response(['success'=>true,'post_id'=>'123456_'.(80000+$stories)]);
+            return Http::response(['id'=>substr($request->url(),-7)==='/photos' ? (string)(90000+$uploads) : '123456_99000']);
+        });
+    }
+
+    public function test_story_preview_shows_exact_vertical_assets_and_simulates_without_meta()
+    {
+        $row=$this->storyPreview();
+        $this->assertSame('draft',$row->status);
+        $this->assertSame('story',$row->destination);
+        $this->assertEquals(1,$row->deliveries()->count());
+        $path=app(\App\Services\FacebookStoryImage::class)->path($row);
+        $this->assertEquals([1080,1920],array_slice(getimagesize($path),0,2));
+        $this->get(route('facebook.preview.show',$row->id))->assertOk()->assertSee('2 historia(s) independientes');
+        $this->get(route('facebook.preview.photo',$row->id))->assertOk()->assertHeader('content-type','image/jpeg');
+        $this->get(route('facebook.preview.photo',['id'=>$row->id,'item'=>999]))->assertNotFound();
+        $simulated=app(FacebookPublisher::class)->publishPreview($row->id,1,true);
+        $this->assertSame('simulated',$simulated->status);
+        $this->assertSame('simulated',$simulated->deliveries->first()->status);
+        $this->assertNull($simulated->facebook_id);
+        Http::assertNothingSent();
+    }
+
+    public function test_feed_and_stories_use_independent_uploads_and_cannot_resend_the_bundle()
+    {
+        $row=$this->storyPreview('both'); $this->fakeStories();
+        $result=app(FacebookPublisher::class)->publishPreview($row->id,1,false);
+        $this->assertSame('published',$result->status);
+        $this->assertSame('123456_99000',$result->facebook_id);
+        $this->assertEquals(['published','published'],$result->deliveries->pluck('status')->all());
+        $this->assertEquals(['123456_80001','123456_80002'],$result->deliveries->pluck('facebook_id')->all());
+        Http::assertSentCount(7);
+        $requests=Http::recorded(function () { return true; });
+        $storyRequests=$requests->filter(function ($pair) { return substr($pair[0]->url(),-14)==='/photo_stories'; })->values();
+        $this->assertSame('90003',$storyRequests[0][0]['photo_id']);
+        $this->assertSame('90004',$storyRequests[1][0]['photo_id']);
+        $this->post(route('facebook.publish',$row->id),['action'=>'simulate'])->assertSessionHasErrors('preview');
+        Http::assertSentCount(7);
+        $this->get(route('facebook.history'))->assertRedirect();
+    }
+
+    public function test_uncertain_story_stops_the_remaining_deliveries_and_preserves_confirmed_ids()
+    {
+        $row=$this->storyPreview('story',3);
+        $this->fakeStories(function ($request,$uploads,$stories) {
+            if (substr($request->url(),-14)==='/photo_stories' && $stories===2) return Http::response([],503);
+        });
+        $result=app(FacebookPublisher::class)->publishPreview($row->id,1,false);
+        $this->assertSame('published',$result->status);
+        $this->assertSame('123456_80001',$result->facebook_id);
+        $this->assertEquals(['uncertain','skipped'],$result->deliveries->pluck('status')->all());
+        $this->assertNotNull($result->deliveries->first()->facebook_photo_id);
+        $this->assertNull($result->deliveries->first()->facebook_id);
+        Http::assertSentCount(4);
+    }
+
+    public function test_preview_can_publish_feed_and_stories_separately_in_either_order()
+    {
+        foreach (['feed','story'] as $firstTarget) {
+            $row=$this->storyPreview('both'); $this->fakeStories();
+            $this->post(route('facebook.publish',$row->id),['action'=>'live','confirmation'=>'PUBLICAR','target'=>$firstTarget])->assertSessionHasNoErrors();
+            $row=$row->fresh();
+            $this->assertSame($firstTarget === 'feed' ? 'published' : 'draft',$row->status);
+            $this->assertEquals(array_fill(0,2,$firstTarget === 'story' ? 'published' : 'draft'),$row->deliveries->pluck('status')->all());
+            Http::assertSentCount($firstTarget === 'feed' ? 3 : 4);
+            $this->get(route('facebook.preview.show',$row->id))->assertOk()->assertSee($firstTarget === 'feed' ? 'Solo historias' : 'Solo publicación');
+            $other=$firstTarget === 'feed' ? 'story' : 'feed';
+            $this->post(route('facebook.publish',$row->id),['action'=>'live','confirmation'=>'PUBLICAR','target'=>$other])->assertSessionHasNoErrors();
+            $this->assertSame('published',$row->fresh()->status);
+            $this->assertEquals(['published','published'],$row->fresh()->deliveries->pluck('status')->all());
+            Http::assertSentCount(7);
+            $this->post(route('facebook.publish',$row->id),['action'=>'live','confirmation'=>'PUBLICAR','target'=>$firstTarget])->assertSessionHasErrors('preview');
+            Http::assertSentCount(7);
+        }
+    }
+
+    public function test_targeted_simulation_preserves_other_destinations_and_rejects_unprepared_target()
+    {
+        $row=$this->storyPreview('both');
+        $this->post(route('facebook.publish',$row->id),['action'=>'simulate','target'=>'story'])->assertSessionHasNoErrors();
+        $this->assertSame('draft',$row->fresh()->status);
+        $this->assertEquals(['simulated','simulated'],$row->fresh()->deliveries->pluck('status')->all());
+        $this->get(route('facebook.preview.show',$row->id))->assertOk()->assertSee('Solo publicación')->assertDontSee('name="target" value="both"',false);
+        $this->post(route('facebook.publish',$row->id),['action'=>'simulate','target'=>'feed'])->assertSessionHasNoErrors();
+        $this->assertSame('simulated',$row->fresh()->status);
+        FacebookPublicationSlot::find(1)->update(['destination'=>'feed']);
+        $feed=$this->preview();
+        $this->post(route('facebook.publish',$feed->id),['action'=>'simulate','target'=>'story'])->assertSessionHasErrors('preview');
+        $this->assertSame('draft',$feed->fresh()->status);
+        Http::assertNothingSent();
+    }
+
+    public function test_story_stock_is_rechecked_after_upload_and_scheduled_occurrence_runs_once()
+    {
+        $row=$this->storyPreview('story',1);
+        $product=Producto::find($row->product_id);
+        $this->fakeStories(function ($request) use ($product) {
+            if (substr($request->url(),-7)==='/photos') $product->update(['existencia'=>0]);
+        });
+        $this->assertSame('skipped',app(FacebookPublisher::class)->publishPreview($row->id,1,false)->status);
+        Http::assertSentCount(1);
+        $product->update(['existencia'=>2]); $this->firstPublished($product);
+        FacebookPublicationSetting::find(1)->update(['enabled'=>true]);
+        $this->fakeStories();
+        $this->assertSame(1,app(FacebookPublisher::class)->dispatch());
+        $this->assertSame(0,app(FacebookPublisher::class)->dispatch());
+        Http::assertSentCount(2);
+        $this->assertSame('published',FacebookPublication::where('origin','scheduled')->first()->status);
     }
 
     private function fakeMulti(?callable $extra=null): void

@@ -21,11 +21,40 @@ class FacebookPublisher
     {
         $settings = app(FacebookTemplateRotation::class)->settings($slot);
         $snapshot = $this->catalog->select($slot, $settings);
-        return $this->createPublication([
+        return $this->createBundle([
             'occurrence_key' => 'manual:'.Str::uuid(), 'slot_id' => $slot->id, 'origin' => 'manual',
             'user_id' => $userId, 'status' => $snapshot ? 'draft' : 'skipped',
             'reason' => $snapshot ? null : $this->emptyReason($slot), 'expires_at' => now()->addMinutes(15),
-        ] + app(FacebookTemplateRotation::class)->snapshot($settings), $snapshot);
+        ] + app(FacebookTemplateRotation::class)->snapshot($settings), $snapshot, $slot, $settings);
+    }
+
+    private function createBundle(array $attributes, ?array $snapshot, FacebookPublicationSlot $slot, FacebookPublicationSetting $settings): FacebookPublication
+    {
+        return DB::transaction(function () use ($attributes,$snapshot,$slot,$settings) {
+            $destination=$slot->destination ?: 'feed';
+            $attributes += ['requested_destination'=>$destination,'requested_story_count'=>$slot->story_count ?: 3,
+                'selection_ids'=>$slot->rule === 'manual' ? $slot->productIds() : null];
+            if (!$snapshot || $destination === 'feed') return $this->createPublication($attributes+['destination'=>$destination === 'story' ? 'story' : 'feed'],$snapshot);
+            $root=null; $rows=[];
+            if ($destination === 'both') { $root=$this->createPublication($attributes+['destination'=>'feed'],$snapshot); $rows[]=$root; }
+            foreach (array_slice($snapshot['items'],0,max(1,min(20,(int)($slot->story_count ?: 3)))) as $item) {
+                $storyAttributes=$attributes+['destination'=>'story'];
+                if ($root) { $storyAttributes['parent_publication_id']=$root->id; $storyAttributes['occurrence_key']=$attributes['occurrence_key'].':story:'.$item['product_id']; }
+                $row=$this->createPublication($storyAttributes,$this->catalog->combine([$item],$settings));
+                if (!$root) $root=$row;
+                $rows[]=$row;
+                try {
+                    $product=Producto::with(['imagenesAdicionales','Materiales','Categorias'])->findOrFail($item['product_id']);
+                    $photo=$this->catalog->photo($product);
+                    if (!$photo) throw new \RuntimeException('Photo unavailable');
+                    $row->update(app(FacebookStoryImage::class)->create($photo['path'],$item['product_name'],$this->catalog->priceText($product,$settings)));
+                } catch (\Throwable $e) {
+                    foreach ($rows as $prepared) $prepared->update(['status'=>'skipped','reason'=>'No se pudo preparar la imagen vertical. Revisa PHP GD, permisos de storage y tamaño de la foto (máximo 16 megapíxeles).']);
+                    return $root->fresh();
+                }
+            }
+            return $root;
+        });
     }
 
     private function createPublication(array $attributes, ?array $snapshot): FacebookPublication
@@ -73,35 +102,61 @@ class FacebookPublisher
                 elseif (FacebookPublication::where('status', 'uncertain')->exists()) $reason = 'Hay un envío incierto pendiente de revisión. No se realizaron envíos nuevos.';
                 $settings = app(FacebookTemplateRotation::class)->settings($current);
                 $snapshot = $reason ? null : $this->catalog->select($current, $settings);
-                $row = $this->createPublication([
+                $row = $this->createBundle([
                     'occurrence_key' => $key, 'slot_id' => $current->id, 'origin' => 'scheduled',
                     'status' => $snapshot ? 'uncertain' : 'skipped',
                     'reason' => $snapshot ? 'Envío reservado; resultado pendiente. No reintentar.' : ($reason ?: $this->emptyReason($current)),
                     'attempted_at' => $snapshot ? now() : null,
-                ] + app(FacebookTemplateRotation::class)->snapshot($settings), $snapshot);
-                return $snapshot ? $row->id : null;
+                ] + app(FacebookTemplateRotation::class)->snapshot($settings), $snapshot, $current, $settings);
+                return $snapshot && $row->status === 'uncertain' ? $row->id : null;
             });
-            if ($id) { $this->send($id); $count++; }
+            if ($id) { $this->sendBundle($id); $count++; }
         }
         return $count;
     }
 
-    public function publishPreview(int $id, int $userId, bool $simulate): FacebookPublication
+    public function publishPreview(int $id, int $userId, bool $simulate, string $target = 'both'): FacebookPublication
     {
-        $claimed = DB::transaction(function () use ($id, $userId, $simulate) {
+        if (!in_array($target,['feed','story','both'],true)) throw ValidationException::withMessages(['preview'=>'Elige un destino válido.']);
+        $claimed = DB::transaction(function () use ($id, $userId, $simulate, $target) {
             FacebookPublicationSetting::whereKey(1)->lockForUpdate()->firstOrFail();
             $row = FacebookPublication::whereKey($id)->lockForUpdate()->firstOrFail();
             if ($row->user_id !== $userId || $row->origin !== 'manual') abort(403);
-            if ($row->status !== 'draft' || !$row->expires_at || $row->expires_at->isPast()) {
+            if ($row->parent_publication_id) abort(422,'Publica el lote desde su vista previa principal.');
+            $rows=FacebookPublication::where('parent_publication_id',$row->id)->orWhere('id',$row->id)->lockForUpdate()->get();
+            if ($target !== 'both') $rows=$rows->filter(function ($entry) use ($target) { return ($entry->destination ?: 'feed') === $target; });
+            if ($rows->isEmpty()) throw ValidationException::withMessages(['preview'=>'Este destino no está incluido en la vista previa. Configura Publicación e historias y genera una nueva.']);
+            if ($rows->contains(function ($entry) { return $entry->status !== 'draft' || !$entry->expires_at || $entry->expires_at->isPast(); })) {
                 throw ValidationException::withMessages(['preview' => 'La vista previa venció o ya se utilizó. Genera otra.']);
             }
             if (!$simulate && (!$this->client->ready() || FacebookPublication::where('status', 'uncertain')->exists())) {
                 throw ValidationException::withMessages(['preview' => 'El envío real está deshabilitado, incompleto o tiene un resultado incierto pendiente.']);
             }
-            $row->update(['status' => 'uncertain', 'attempted_at' => now(), 'reason' => 'Envío reservado; resultado pendiente. No reintentar.']);
-            return $row->id;
+            foreach ($rows as $entry) $entry->update(['status' => 'uncertain', 'attempted_at' => now(), 'reason' => 'Envío reservado; resultado pendiente. No reintentar.']);
+            return ['root'=>$row->id,'ids'=>$rows->pluck('id')->all()];
         });
-        return $this->send($claimed, $simulate);
+        return $this->sendBundle($claimed['root'], $simulate, $claimed['ids']);
+    }
+
+    private function sendBundle(int $id, bool $simulate = false, ?array $deliveryIds = null): FacebookPublication
+    {
+        $query=FacebookPublication::where(function ($query) use ($id) { $query->where('parent_publication_id',$id)->orWhere('id',$id); });
+        if ($deliveryIds !== null) $query->whereIn('id',$deliveryIds);
+        $rows=$query->with('items')->orderBy('id')->get();
+        // Check every delivery before the first public request, including stored story assets.
+        foreach ($rows as $row) {
+            if (!$this->stillValid($row)) {
+                foreach ($rows as $entry) $entry->update(['status'=>'skipped','reason'=>'Cambió una pieza o la configuración del lote. Genera otra vista previa.']);
+                return FacebookPublication::findOrFail($id);
+            }
+        }
+        $stopped=false;
+        foreach ($rows as $row) {
+            if ($stopped) { $row->update(['status'=>'skipped','reason'=>'Lote detenido por un envío anterior no confirmado o rechazado. Sin reintento automático.']); continue; }
+            $result=$this->send($row->id,$simulate);
+            $stopped=!in_array($result->status,['published','simulated'],true);
+        }
+        return FacebookPublication::findOrFail($id);
     }
 
     private function send(int $id, bool $simulate = false): FacebookPublication
@@ -111,6 +166,13 @@ class FacebookPublisher
             $row->update(['status' => 'skipped', 'reason' => 'Cambió un producto, su foto, disponibilidad, texto o configuración. Genera otra vista previa.']);
         } elseif ($simulate) {
             $row->update(['status' => 'simulated', 'reason' => 'Simulación local exitosa. No se contactó a Meta.']);
+        } elseif ($row->destination === 'story') {
+            $path=app(FacebookStoryImage::class)->path($row);
+            $result=$this->client->publishStory($path,
+                function ($photoId) use ($row) { $row->update(['facebook_photo_id'=>$photoId]); $row->items()->update(['facebook_photo_id'=>$photoId]); },
+                function () use ($row) { return $this->stillValid($row); });
+            if ($result['status'] === 'published') $result['published_at']=now();
+            $row->update($result);
         } else {
             $entries = $row->items->isNotEmpty() ? $row->items : collect([$row]);
             $photos = [];
@@ -146,9 +208,12 @@ class FacebookPublisher
         $settings = FacebookPublicationSetting::findOrFail(1);
         $slot = FacebookPublicationSlot::find($row->slot_id);
         if (!$slot || ($row->origin === 'scheduled' && (!$settings->enabled || !$slot->enabled))) return false;
+        if ($row->requested_destination && ($slot->destination ?: 'feed') !== $row->requested_destination) return false;
+        if ($row->requested_destination && $row->requested_destination !== 'feed' && (int)($slot->story_count ?: 3) !== (int)$row->requested_story_count) return false;
+        if ($row->destination === 'story' && !app(FacebookStoryImage::class)->path($row)) return false;
         $settings = app(FacebookTemplateRotation::class)->settings($slot, $row);
         $entries = $row->items->isNotEmpty() ? $row->items : collect([$row]);
-        if ($slot->rule === 'manual' && $entries->pluck('product_id')->map(function ($id) { return (int) $id; })->all() !== $slot->productIds()) return false;
+        if ($slot->rule === 'manual' && ($row->selection_ids ?? $entries->pluck('product_id')->map(function ($id) { return (int) $id; })->all()) !== $slot->productIds()) return false;
         $snapshots = [];
         foreach ($entries as $entry) {
             $product = Producto::with(['imagenesAdicionales', 'Categorias', 'Materiales'])->find($entry->product_id);

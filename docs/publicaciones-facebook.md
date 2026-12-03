@@ -225,3 +225,31 @@ El programador ejecuta `facebook:monitor` todos los días a las 08:00 CDMX: cons
 Cada lunes a las 08:05 CDMX, `facebook:monitor --weekly` guarda un resumen de la semana anterior (lunes a domingo), con publicadas, rechazadas, omitidas, inciertas, simuladas y las diez piezas más mostradas. El panel muestra el periodo móvil actual y los últimos ocho resúmenes guardados; una notificación interna anuncia el nuevo resumen. Ejecutar dos veces el comando actualiza el mismo reporte, sin duplicarlo.
 
 Prueba controlada después de migrar: guardar plantillas y regla por horario, generar vista previa y usar **Simular envío**. Esto no contacta a Meta. `php artisan facebook:monitor --weekly` prueba el reporte sin contactar a Meta. `php artisan facebook:monitor` comprueba la conexión mediante GET, sin publicar. No ejecutar `facebook:dispatch` como prueba si hay horarios activos y envío real habilitado. La activación de horarios y los envíos reales permanecen bajo control del administrador.
+
+## Historias de Facebook
+
+La migración `2026_12_03_000002_add_facebook_stories` agrega destino, límite de historias, archivos privados y relación entre entregas. Los horarios y registros existentes conservan **Publicación** (`feed`): no se activan historias ni se alteran existencias o fotos del catálogo.
+
+En cada horario, **Dónde publicar** permite elegir **Publicación**, **Historias** o **Publicación e historias**. **Máximo de historias** acepta 1–20 (inicialmente 3); se toman las primeras piezas de la selección, hasta ese máximo y sin superar las piezas disponibles. Cada pieza produce una historia independiente. En modo combinado se procesa primero la publicación y después las historias. Los filtros, reglas de selección, renovación diaria, permisos `manage_facebook` / `publish_facebook`, confirmación manual y bloqueo por resultados inciertos se reutilizan.
+
+Cada historia es un JPEG vertical 1080×1920 con fotografía real completa (sin recortar), nombre de la pieza, nombre de la aplicación y precio opcional. Respeta ocultar precios, oro con precio a consultar y precios menores a $10 como **Puede variar**. El texto principal y las plantillas de descripción se utilizan en las publicaciones; las historias llevan el diseño vertical mostrado en su vista previa, sin añadir un caption aparte. Las fotos fuente deben ser JPEG/PNG válidas de hasta 10 MB y 16 megapíxeles para esta composición.
+
+El servidor requiere **PHP GD con JPEG, PNG y FreeType** y la fuente DejaVuSans incluida por Dompdf (ya es dependencia del proyecto). Instalar GD para la versión real de PHP CLI y web; por ejemplo, en un servidor que usa PHP 7.4: `sudo apt install php7.4-gd`. Reiniciar el servicio PHP-FPM o Apache que utilice esa versión y comprobar `php -r 'var_dump(function_exists("imagettftext"));'`. No requiere Imagick ni servicios de IA. `storage/app/facebook-stories` debe ser escribible por el usuario de PHP/cron; nunca exponer esta carpeta mediante un enlace público.
+
+Las imágenes generadas se conservan en almacenamiento privado con nombre UUID y SHA-256. La vista previa sirve exactamente los mismos bytes que se cargan a Meta y comprueba propietario y hash. No se modifican los originales. Los archivos permanecen para conservar la vista previa y diagnóstico; contemplar esta carpeta en respaldo y espacio disponible.
+
+La vista previa ofrece **Solo publicación**, **Solo historias** y **Publicación e historias** cuando ambos destinos están preparados. Se puede publicar primero un destino y luego el otro, mientras no venza la vista previa; los destinos no seleccionados mantienen su estado. También se puede simular cada destino por separado. Los botones de destinos ya procesados dejan de mostrarse y el servidor rechaza reenvíos. Para disponer de ambas opciones, configurar el horario con **Publicación e historias** antes de generar la vista previa. Esta elección puntual no modifica el destino de los envíos automáticos del horario.
+
+El envío sigue la [API oficial de historias de Meta](https://developers.facebook.com/documentation/video-api/page-stories-api): cargar una foto nueva en `/{page-id}/photos` con `published=false` y después llamar `/{page-id}/photo_stories` con su `photo_id`. Se usa el token de página del servidor, permisos `pages_manage_posts`, `pages_read_engagement`, `pages_show_list` y tarea `CREATE_CONTENT` de quien autorizó. No se reutiliza un ID de foto publicado en el feed. No se publican videos en esta versión.
+
+Cada publicación e historia tiene registro, estado e IDs propios en el historial. El lote se reserva bajo bloqueo antes de cualquier HTTP; dos clics o dos ejecuciones del cron no lo vuelven a enviar. Si una entrega falla o es incierta se detienen las restantes, conservando los éxitos anteriores. Revisar **cada registro incierto** directamente en Facebook; no volver a enviar todo el lote para recuperar una historia fallida. Las reservas de un lote usan un plazo de revisión que contempla las cargas de todo el lote. La renovación diaria considera todas las piezas confirmadas de ese lote. Los reportes cuentan cada entrega (publicación o historia) y sus apariciones de productos por separado.
+
+Despliegue Ubuntu desde la carpeta del proyecto:
+
+```bash
+php artisan migrate --force
+php artisan view:clear
+php artisan config:clear
+```
+
+Mantener el cron existente de `schedule:run` cada minuto. Para probar sin publicar: mantener la publicación automática pausada, elegir destino y máximo de historias, guardar, generar una vista previa del horario, revisar las imágenes verticales y pulsar **Simular** para el destino deseado. La simulación consume únicamente los destinos elegidos sin contactar a Meta. Para una prueba real controlada generar otra vista previa y confirmar **PUBLICAR** en el destino elegido; solo después activar los horarios deseados. No ejecutar `facebook:dispatch` como prueba con envío real y horarios activos.

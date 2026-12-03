@@ -73,7 +73,7 @@
         var categories = document.getElementById(mode.getAttribute('aria-controls'));
         var materialMode = row.querySelector('.fb-material-mode');
         var materials = materialMode ? document.getElementById(materialMode.getAttribute('aria-controls')) : null;
-        var count = row.querySelector('input[type="number"]');
+        var count = row.querySelector('.fb-product-count');
         var automaticCount = count.value;
         var input = picker.querySelector('.fb-product-search');
         var status = picker.querySelector('.fb-search-status');
