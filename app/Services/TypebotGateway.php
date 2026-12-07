@@ -65,6 +65,7 @@ class TypebotGateway
             $event = WhatsAppBotEvent::whereKey($eventId)->lockForUpdate()->firstOrFail();
             if ($event->status !== 'pending') return;
             $data = $event->payload; $context = $bot->context;
+            $stage='typebot_request';
             try {
                 $config = $client->configuration();
                 if (!$config['enabled'] || $bot->session_id !== $this->sessionId() || $event->revision !== $bot->revision || $bot->state === 'excluded') { $this->finish($event, 'ignored'); return; }
@@ -82,16 +83,40 @@ class TypebotGateway
                 if ($bot->state !== 'active' && !$trigger) { $this->finish($event, 'ignored'); return; }
                 if (in_array($upper, ['SALIR', 'CANCELAR'])) { $this->reset($bot, 'inactive'); $this->finish($event, 'done'); return; }
                 if (in_array($upper, ['AGENTE', 'ASESOR', 'HUMANO'])) { $this->reset($bot, 'human'); $this->finish($event, 'done'); return; }
-                if ($trigger) $context = [];
+                if ($trigger) $context = ['sent_ids'=>$context['sent_ids'] ?? []];
+                $restart=in_array($upper,['MENU','MENÚ'],true);
+                if ($restart) $context=['sent_ids'=>$context['sent_ids'] ?? []];
+                $lookupBody=$trigger && strpos($body,':')!==false ? trim(substr($body,strpos($body,':')+1)) : $body;
+                $command=preg_match('/^C[ÓO]DIGO(?:\s*:\s*|\s+)(.+)$/iu',$lookupBody,$match) ? trim($match[1]) : null;
+                $pendingCode=!empty($context['awaiting_product_code']) && !$trigger && !$restart;
+                if ($command!==null || $pendingCode) {
+                    $stage='catalog_lookup';
+                    $code=$command ?? $body;
+                    $reply=app(WhatsAppCatalogService::class)->reply($code);
+                    $stage='openwa_send';
+                    $this->send($bot,$openwa,$reply,$event->fingerprint.'-catalog',$context);
+                    $bot->state='active'; $bot->last_activity_at=now();
+                    if (!$pendingCode) {
+                        $this->send($bot,$openwa,'Puedes consultar otra pieza con CODIGO seguido del código, escribir MENU para volver al inicio o AGENTE para atención personal.',$event->fingerprint.'-catalog-help',$context);
+                        $bot->context=$context; $bot->save(); $this->finish($event,'done'); return;
+                    }
+                    // Resume the text-input branch so Typebot returns to its menu.
+                    $body=$code; unset($context['awaiting_product_code']);
+                }
                 $answer = $body;
                 if (!empty($context['choices']) && !$trigger) {
-                    if (ctype_digit($body) && (int) $body > 0 && isset($context['choices'][(int) $body - 1])) $answer = $context['choices'][(int) $body - 1];
+                    if (ctype_digit($body) && (int) $body > 0 && isset($context['choices'][(int) $body - 1])) $answer = $context['choice_values'][(int)$body-1] ?? $context['choices'][(int) $body - 1];
                     elseif (!in_array($body, $context['choices'], true)) { $this->send($bot, $openwa, 'Responde con el número de una opción, AGENTE o SALIR.', $event->fingerprint.'-choice', $context); $bot->context = $context; $bot->save(); $this->finish($event, 'done'); return; }
+                    else { $index=array_search($body,$context['choices'],true); $answer=$context['choice_values'][$index] ?? $body; }
                 }
-                $reply = $client->turn($context['typebot_id'] ?? null, $answer, ['waChatId' => $bot->chat_id, 'waNumber' => strpos($bot->chat_id, '@lid') === false ? explode('@', $bot->chat_id)[0] : '']);
+                $stage='typebot_request';
+                $reply = $client->turn($context['typebot_id'] ?? null, $answer, ['waChatId' => $bot->chat_id, 'waNumber' => strpos($bot->chat_id, '@lid') === false ? explode('@', $bot->chat_id)[0] : ''] + app(WhatsAppCatalogService::class)->variables());
+                $stage='typebot_render';
                 $rendered = $client->render($reply);
                 $context['typebot_id'] = $reply['sessionId']; $context['choices'] = $rendered['choices'];
+                $context['choice_values']=$rendered['choice_values']; $context['awaiting_product_code']=$rendered['awaiting_product_code'];
                 $bot->state = 'active';
+                $stage='openwa_send';
                 foreach ($rendered['texts'] as $i => $text) $this->send($bot, $openwa, $text, $event->fingerprint.'-'.$i, $context);
                 $bot->context = $context; $bot->last_activity_at = now();
                 if ($rendered['finished']) { $bot->state = 'inactive'; unset($context['typebot_id'], $context['choices']); $bot->context = $context; }
@@ -99,7 +124,13 @@ class TypebotGateway
             } catch (\Throwable $error) {
                 // Unknown delivery is never retried automatically: stop to avoid duplicated answers.
                 $this->reset($bot, 'human'); $this->finish($event, 'failed');
-                Log::warning('Typebot conversation paused after processing failure.', ['bot_session_id' => $bot->id, 'event_id' => $event->id, 'exception' => get_class($error)]);
+                $message=['typebot_request'=>'No se pudo consultar Typebot. Revisa URL, ID público, publicación del flujo y conectividad.',
+                    'typebot_render'=>'Typebot devolvió una respuesta vacía o un bloque no compatible. Revisa el flujo publicado.',
+                    'openwa_send'=>'No se confirmó el envío por OpenWA. Revisa la sesión y las credenciales antes de reactivar.',
+                    'catalog_lookup'=>'No se pudo consultar el catálogo. Revisa las tablas y conexión de base de datos.'][$stage];
+                if ($stage==='typebot_request' && preg_match('/^Typebot HTTP [0-9]{3}$/D',$error->getMessage())) $message.=' '.$error->getMessage().'.';
+                $bot->context=['last_error'=>$message]; $bot->save();
+                Log::warning('Typebot conversation paused after processing failure.', ['bot_session_id' => $bot->id, 'event_id' => $event->id, 'stage'=>$stage, 'exception' => get_class($error)]);
             }
         });
     }

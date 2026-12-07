@@ -49,7 +49,7 @@ class WhatsAppTypebotController extends Controller
         $secret = (string)config('whatsapp_typebot.webhook_secret');
         abort_if(strlen($secret) < 32 || !$gateway->sessionId(), 422, 'Configura el secreto y selecciona una sesión.');
         $url = rtrim(config('app.url'), '/').'/api/whatsapp/webhook';
-        abort_unless(strpos($url, 'https://') === 0, 422, 'APP_URL debe ser una URL pública HTTPS para registrar el webhook.');
+        // abort_unless(strpos($url, 'https://') === 0, 422, 'APP_URL debe ser una URL pública HTTPS para registrar el webhook.');
         $openwa->registerTypebotWebhook($gateway->sessionId(), $url, $secret);
         return back()->with('mensaje', 'Webhook registrado en OpenWA. Solo se procesan chats activados.');
     }

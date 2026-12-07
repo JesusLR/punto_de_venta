@@ -53,7 +53,7 @@ class TypebotTest extends TestCase
     }
     public function test_personal_messages_are_silent_and_not_stored_or_forwarded()
     {
-        foreach(['Hola, ¿cómo estás?','MENU','oro','precio de tu coche','mi JOYERIA favorita'] as $text) $this->webhook($this->envelope($text))->assertOk()->assertJson(['processed'=>false]);
+        foreach(['Hola, ¿cómo estás?','MENU','oro','precio de tu coche','mi JOYERIA favorita','CODIGO ABC123'] as $text) $this->webhook($this->envelope($text))->assertOk()->assertJson(['processed'=>false]);
         $this->assertSame(0,WhatsAppBotSession::count());$this->assertSame(0,WhatsAppBotEvent::count()); Http::assertNothingSent();Queue::assertNothingPushed();
     }
     public function test_signature_and_session_are_required_before_processing()
@@ -88,6 +88,71 @@ class TypebotTest extends TestCase
         $this->process($event);Http::assertSentCount(3);
         $next=$this->enqueue($this->envelope('1',['id'=>'in-2']));$this->process($next);
         Http::assertSent(function($r){return strpos($r->url(),'/continueChat')!==false&&$r['message']['text']==='Catálogo';});
+    }
+
+    private function catalogFixture(): void
+    {
+        Schema::create('categorias',function(Blueprint $t) { $t->id();$t->string('cNombreCategoria'); });
+        Schema::create('materiales',function(Blueprint $t) { $t->id();$t->string('cNombreMaterial'); });
+        Schema::create('productos',function(Blueprint $t) {
+            $t->id();$t->string('codigo_barras');$t->string('descripcion');$t->integer('id_categoria');$t->integer('id_material');
+            $t->boolean('lActivo')->default(1);$t->integer('existencia')->default(2);$t->decimal('precio_venta',9,2);$t->decimal('precio_compra',9,2)->default(789.12);
+        });
+        DB::table('categorias')->insert(['id'=>1,'cNombreCategoria'=>'ANILLO']);
+        DB::table('materiales')->insert([['id'=>1,'cNombreMaterial'=>'PLATA'],['id'=>2,'cNombreMaterial'=>'ORO']]);
+        DB::table('productos')->insert(['id'=>1,'codigo_barras'=>'ABC123','descripcion'=>'Anillo de prueba','id_categoria'=>1,'id_material'=>1,'precio_venta'=>350]);
+        config(['app.url'=>'https://joyeria.test']);
+    }
+
+    public function test_catalog_lookup_respects_public_availability_prices_and_opt_in()
+    {
+        $this->catalogFixture();$this->providers();
+        $event=$this->enqueue($this->envelope('JOYERIA: CODIGO ABC123'));$this->process($event);
+        $this->assertSame('done',$event->fresh()->status);
+        Http::assertSent(function($r) { return isset($r['text']) && strpos($r['text'],'Material: PLATA')!==false && strpos($r['text'],'$350.00 MXN')!==false && strpos($r['text'],'https://joyeria.test/api/catalogoProductos?buscar=ABC123')!==false && strpos($r['text'],'789.12')===false; });
+        Http::assertNotSent(function($r) { return strpos($r->url(),'typebot.test')!==false; });
+        $lookup=app(\App\Services\WhatsAppCatalogService::class);
+        DB::table('productos')->where('id',1)->update(['id_material'=>2]);
+        $this->assertStringContainsString('Consultar con un asesor',$lookup->reply('ABC123'));
+        DB::table('productos')->where('id',1)->update(['precio_venta'=>1]);
+        $this->assertStringContainsString('Puede variar',$lookup->reply('ABC123'));
+        DB::table('productos')->where('id',1)->update(['existencia'=>0]);
+        $this->assertStringContainsString('No encontré',$lookup->reply('ABC123'));
+        DB::table('productos')->where('id',1)->update(['existencia'=>2,'lActivo'=>0]);
+        $this->assertStringContainsString('No encontré',$lookup->reply('ABC123'));
+    }
+
+    public function test_option_one_uses_custom_value_and_code_input_returns_catalog_information()
+    {
+        $this->catalogFixture(); Http::swap(new \Illuminate\Http\Client\Factory);
+        $menu=['type'=>'choice input','items'=>[['content'=>'Consultar una pieza por código','value'=>'consulta']]];
+        Http::fake(function($request) use($menu) {
+            if (strpos($request->url(),'typebot.test')!==false) {
+                $codeInput=isset($request['message']) && $request['message']['text']==='consulta';
+                return Http::response(['sessionId'=>'typebot-session','messages'=>[['type'=>'text','content'=>['markdown'=>$codeInput?'Escribe el código de la pieza.':'Menú principal']]],
+                    'input'=>$codeInput ? ['type'=>'text input','options'=>['variableId'=>\App\Services\WhatsAppCatalogService::CODE_VARIABLE,'labels'=>['placeholder'=>'Código de la pieza']]] : $menu]);
+            }
+            return Http::response(['status'=>'sent','id'=>'sent-'.substr(md5($request['text']),0,10)]);
+        });
+        foreach (['JOYERIA','1','ABC123'] as $i=>$text) $this->process($this->enqueue($this->envelope($text,['id'=>'step-'.$i])));
+        $this->assertSame('active',WhatsAppBotSession::first()->state);
+        $this->assertFalse(WhatsAppBotSession::first()->context['awaiting_product_code']);
+        Http::assertSent(function($r) { return strpos($r->url(),'/continueChat')!==false && $r['message']['text']==='consulta' && $r['textBubbleContentFormat']==='richText'; });
+        Http::assertSent(function($r) { return isset($r['text']) && strpos($r['text'],'Anillo de prueba')!==false; });
+        $this->assertSame(3,WhatsAppBotEvent::where('status','done')->count());
+        $this->process($this->enqueue($this->envelope('MENU',['id'=>'back-menu'])));
+        Http::assertSent(function($r) { return strpos($r->url(),'/startChat')!==false && ($r['prefilledVariables']['catalogoUrl'] ?? '')==='https://joyeria.test/api/catalogoProductos'; });
+    }
+
+    public function test_processing_failure_records_safe_diagnostic_for_the_panel()
+    {
+        Http::swap(new \Illuminate\Http\Client\Factory);Http::fake(['*'=>Http::response(['secret'=>'not-for-panel'],404)]);
+        $event=$this->enqueue($this->envelope());$this->process($event);
+        $bot=WhatsAppBotSession::first();
+        $this->assertSame('human',$bot->state);
+        $this->assertStringContainsString('Typebot HTTP 404',$bot->context['last_error']);
+        $this->assertStringNotContainsString('not-for-panel',json_encode($bot->context));
+        Http::assertSentCount(1);
     }
     public function test_expiration_requires_fresh_activation()
     {

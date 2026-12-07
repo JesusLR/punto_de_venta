@@ -34,8 +34,10 @@ class TypebotClient
         if (config('whatsapp_typebot.api_token')) $client = $client->withToken(config('whatsapp_typebot.api_token'));
         $url = $sessionId ? '/api/v1/sessions/'.rawurlencode($sessionId).'/continueChat' : '/api/v1/typebots/'.rawurlencode($c['public_id']).'/startChat';
         $body = $sessionId ? ['message' => ['type' => 'text', 'text' => $text]] : ['isStreamEnabled' => false, 'prefilledVariables' => $variables];
+        $body['textBubbleContentFormat']='richText';
         $response = $client->post($c['host'].$url, $body);
-        if (!$response->successful() || strlen($response->body()) > 1048576) throw new RuntimeException('Typebot unavailable');
+        if (!$response->successful()) throw new RuntimeException('Typebot HTTP '.$response->status());
+        if (strlen($response->body()) > 1048576) throw new RuntimeException('Typebot reply too long');
         $data = $response->json();
         if (!is_array($data) || !is_array($data['messages'] ?? null)) throw new RuntimeException('Invalid Typebot response');
         $data['sessionId'] = $data['sessionId'] ?? $sessionId;
@@ -63,10 +65,10 @@ class TypebotClient
         foreach ($data['messages'] as $message) {
             if (($message['type'] ?? '') !== 'text') throw new RuntimeException('Only text bubbles are supported');
             $content = $message['content'] ?? [];
-            $text = is_string($content) ? $content : ($content['plainText'] ?? $this->richText((array) ($content['richText'] ?? [])));
+            $text = is_string($content) ? $content : ($content['plainText'] ?? $content['markdown'] ?? $this->richText((array) ($content['richText'] ?? [])));
             $text = trim((string) $text); if ($text !== '') $texts[] = $text;
         }
-        $input = $data['input'] ?? null; $choices = [];
+        $input = $data['input'] ?? null; $choices = []; $choiceValues=[];
         if ($input) {
             $type = $input['type'] ?? '';
             if ($type === 'choice input') {
@@ -74,6 +76,7 @@ class TypebotClient
                 foreach ($input['items'] as $item) {
                     if (!is_string($item['content'] ?? null) || trim($item['content']) === '') throw new RuntimeException('Invalid option');
                     $choices[] = $item['content'];
+                    $choiceValues[] = isset($item['value']) && is_string($item['value']) && $item['value'] !== '' ? $item['value'] : $item['content'];
                 }
                 $menu = []; foreach ($choices as $i => $choice) $menu[] = ($i + 1).'. '.$choice;
                 $texts[] = implode("\n", $menu);
@@ -84,6 +87,9 @@ class TypebotClient
         }
         foreach ($texts as $text) if (mb_strlen($text) > 4000) throw new RuntimeException('Typebot reply too long');
         if (count($texts) > 8) throw new RuntimeException('Too many replies');
-        return ['texts' => $texts, 'choices' => $choices, 'finished' => !$input];
+        if (!$texts && !$input) throw new RuntimeException('Typebot returned no visible reply');
+        return ['texts' => $texts, 'choices' => $choices, 'choice_values'=>$choiceValues,
+            'awaiting_product_code'=>($input['type'] ?? '') === 'text input' && ($input['options']['variableId'] ?? '') === WhatsAppCatalogService::CODE_VARIABLE,
+            'finished' => !$input];
     }
 }

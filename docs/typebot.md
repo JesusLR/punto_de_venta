@@ -36,8 +36,52 @@ Se soportan texto enriquecido a texto plano, entrada de texto, email, número,
 teléfono, URL, fecha y opciones simples convertidas a números. No se ejecutan
 scripts del navegador, cobros, formularios web, streaming, carga de archivos ni
 burbujas multimedia. Un bloque no compatible pasa el chat a atenció humana.
-No se consultan ni revelan saldos, apartados o datos privados del nPOS: eso requiere
-una integración posterior que verifique al comprador.
+La consulta por código devuelve únicamente datos públicos de productos activos con
+existencias: descripción, código, material, categoría, precio público y enlace al
+catálogo. No se consultan ni revelan costos de compra, proveedores, saldos, apartados
+o datos privados de clientes. Esas consultas requieren una integración posterior
+que verifique al comprador.
+
+### Plantilla en español con consulta por código
+
+Importa `docs/plantillas/typebot-joyeria-colibri-prueba.json` como un bot nuevo en
+Typebot. Contiene siete opciones: consultar por código, catálogo, regalos, búsqueda
+de piezas, consulta de reparación, ubicación/horarios y asesor. Revisa la vista
+previa, publica y copia su nuevo ID público a `/whatsapp/typebot`. No basta con
+importar: el flujo debe estar publicado y el panel debe usar ese ID.
+
+Al iniciar el chat, Laravel proporciona nombre de tienda, enlace del catálogo,
+ubicación, horarios y teléfono desde APP_NAME/APP_URL y Configuración de portada.
+Los valores de ejemplo de la plantilla solo permiten previsualizarla en la web;
+por WhatsApp se sustituyen por la configuración real. Los regalos y búsquedas
+recogen preferencias y muestran un resumen al cliente; no crean oportunidades,
+ventas ni reparaciones en el punto de venta. El cliente comparte el resumen al
+solicitar atención personal.
+
+Después de la activación, la opción 1 solicita un código exacto. Su entrada usa la
+variable con ID `colibriCodigoProducto`: conservar ese ID al editar la plantilla.
+Laravel resuelve la consulta directamente, sin publicar una API de inventario ni
+dar acceso a la base de datos a Typebot; después devuelve el flujo al menú. Esta
+consulta real funciona en WhatsApp, no dentro del Preview web de Typebot.
+
+También puede escribirse `CODIGO ABC123` en un chat activo o iniciar con
+`JOYERIA: CODIGO ABC123` (sustituir JOYERIA por la palabra configurada). Un código
+aislado o el comando CODIGO no activa conversaciones personales. MENU reinicia el
+menú dentro de un chat activo, AGENTE pasa a atención humana y SALIR finaliza.
+Si el código es ambiguo o no está disponible, se informa sin elegir una pieza al
+azar. Las piezas de oro que no son broqueles muestran precio a consultar; los
+precios menores a $10 dicen Puede variar. No se muestran unidades internas exactas.
+
+Las selecciones numéricas conservan el valor interno de los botones cuando difiere
+de su etiqueta. Se pide texto enriquecido a Typebot y se admite también una
+respuesta de texto Markdown. Si hay una respuesta vacía o un error, el chat pasa
+a atención humana y muestra un diagnóstico seguro en `/whatsapp/typebot`, sin
+guardar respuestas privadas del proveedor ni credenciales. Tras corregirlo,
+seleccionar Permitir nueva activación y volver a enviar la palabra de activación.
+
+Al desplegar estos cambios, reiniciar el trabajador de Typebot (si está en primer
+plano, Ctrl+C y ejecutar nuevamente el comando de queue:work de abajo). No se
+requieren migraciones nuevas y no se envían mensajes ni se activa el bot al importar.
 
 ## Configuración y despliegue
 
