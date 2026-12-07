@@ -78,7 +78,7 @@
     {{-- <a class="navbar-brand" target="" href="{{route("home")}}"> --}}
     <a class="navbar-brand" href="{{ route('inicio') }}">
         <span class="brand-emblem" aria-hidden="true"><i class="far fa-gem"></i></span>
-        <span>{{ config('app.name') }}<small>JOYERÍA & COLECCIONES</small></span>
+        <span>{{ config('app.name') }}<small>JOYERÍA & ACCESORIOS</small></span>
     </a>
     <button class="navbar-toggler" type="button" data-toggle="collapse"
             id="botonMenu" aria-label="Mostrar u ocultar menú" aria-controls="menu" aria-expanded="false">

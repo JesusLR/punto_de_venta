@@ -451,6 +451,12 @@
                 <span>Notificaciones</span>
                 <span class="badge badge-danger badge-counter-sidebar d-none" id="notificationBadge">0</span>
             </a>
+            <a class="sidebar-link collapsed" data-toggle="collapse" href="#websiteCollapse" role="button" aria-expanded="false" aria-controls="websiteCollapse">
+                <i class="fas fa-globe"></i>
+                <span>Página web</span>
+                <i class="fas fa-chevron-down ml-auto submenu-arrow"></i>
+            </a>
+            <div class="collapse sidebar-submenu" id="websiteCollapse">
             <a class="sidebar-link" href="{{ route('inicio') }}" target="_blank">
                 <i class="fas fa-external-link-alt" style="color: #64748b;"></i>
                 <span>Ver Portada</span>
@@ -459,6 +465,11 @@
                 <i class="fas fa-gem" style="color: #D4AF37;"></i>
                 <span>Ver Catálogo</span>
             </a>
+            <a class="sidebar-link" id="descargarCatalogoPdf" href="{{ route('catalogo.descargar') }}">
+                <i class="fas fa-file-download" style="color: #D4AF37;"></i>
+                <span>Descargar Catálogo</span>
+            </a>
+            </div>
 
             <div class="nav-section-title">Gestión de la joyería</div>
 
@@ -639,6 +650,21 @@
 
 <script type="text/javascript">
     $(function(){
+        $('#descargarCatalogoPdf').on('click', async function(event) {
+            event.preventDefault();
+            const result=await Swal.fire({
+                title:'Descargar catálogo',
+                text:'¿Deseas mostrar los precios de las piezas en el PDF?',
+                icon:'question', showDenyButton:true, showCancelButton:true,
+                confirmButtonText:'Con precios', denyButtonText:'Sin precios', cancelButtonText:'Cancelar',
+                buttonsStyling:false,
+                customClass:{confirmButton:'btn-modern btn-success-modern mx-1',denyButton:'btn-modern btn-primary-modern mx-1',cancelButton:'btn-modern mx-1'}
+            });
+            if (!result.isConfirmed && !result.isDenied) return;
+            const url=new URL(this.href,window.location.origin);
+            url.searchParams.set('mostrar_precios',result.isConfirmed?'1':'0');
+            window.location.assign(url.href);
+        });
         // Función para cargar notificaciones del sistema
         function cargarNotificaciones() {
             $.ajax({

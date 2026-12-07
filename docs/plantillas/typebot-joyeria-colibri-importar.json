@@ -1,0 +1,992 @@
+{
+  "version": "6.1",
+  "name": "Joyería Colibrí · Atención y consulta de productos",
+  "events": [
+    {
+      "id": "inicioColibri",
+      "type": "start",
+      "outgoingEdgeId": "inicioBienvenida",
+      "graphCoordinates": {
+        "x": 0,
+        "y": 100
+      }
+    }
+  ],
+  "groups": [
+    {
+      "graphCoordinates": {
+        "x": 200,
+        "y": 100
+      },
+      "blocks": [
+        {
+          "id": "saludo",
+          "type": "text",
+          "content": {
+            "richText": [
+              {
+                "children": [
+                  {
+                    "text": "¡Hola! 👋 Bienvenido a {{nombreTienda}}. 💍"
+                  }
+                ],
+                "type": "p"
+              },
+              {
+                "children": [
+                  {
+                    "text": "Con gusto te ayudo a encontrar una pieza especial. ¿Qué necesitas hoy?"
+                  }
+                ],
+                "type": "p"
+              }
+            ]
+          },
+          "outgoingEdgeId": "bienvenidaMenu"
+        }
+      ],
+      "id": "bienvenida",
+      "title": "Bienvenida"
+    },
+    {
+      "graphCoordinates": {
+        "x": 570,
+        "y": 100
+      },
+      "blocks": [
+        {
+          "id": "textoMenu",
+          "type": "text",
+          "content": {
+            "richText": [
+              {
+                "children": [
+                  {
+                    "text": "Elige una opción. En WhatsApp responde con su número."
+                  }
+                ],
+                "type": "p"
+              },
+              {
+                "children": [
+                  {
+                    "text": "Puedes escribir MENU para volver al inicio, AGENTE para solicitar atención personal o SALIR para terminar."
+                  }
+                ],
+                "type": "p"
+              }
+            ]
+          }
+        },
+        {
+          "id": "opcionesMenu",
+          "items": [
+            {
+              "content": "Consultar una pieza por código",
+              "id": "opcion0",
+              "outgoingEdgeId": "menuOpcion0"
+            },
+            {
+              "content": "Explorar el catálogo",
+              "id": "opcion1",
+              "outgoingEdgeId": "menuOpcion1"
+            },
+            {
+              "content": "Busco un regalo",
+              "id": "opcion2",
+              "outgoingEdgeId": "menuOpcion2"
+            },
+            {
+              "content": "Busco una pieza",
+              "id": "opcion3",
+              "outgoingEdgeId": "menuOpcion3"
+            },
+            {
+              "content": "Consultar una reparación",
+              "id": "opcion4",
+              "outgoingEdgeId": "menuOpcion4"
+            },
+            {
+              "content": "Ubicación y horarios",
+              "id": "opcion5",
+              "outgoingEdgeId": "menuOpcion5"
+            },
+            {
+              "content": "Hablar con un asesor",
+              "id": "opcion6",
+              "outgoingEdgeId": "menuOpcion6"
+            }
+          ],
+          "type": "choice input",
+          "options": {
+            "isMultipleChoice": false
+          }
+        }
+      ],
+      "id": "menu",
+      "title": "Menú principal"
+    },
+    {
+      "graphCoordinates": {
+        "x": 1000,
+        "y": -600
+      },
+      "blocks": [
+        {
+          "id": "pedirCodigo",
+          "type": "text",
+          "content": {
+            "richText": [
+              {
+                "children": [
+                  {
+                    "text": "🔎 Escribe el código de la pieza tal como aparece en nuestro catálogo."
+                  }
+                ],
+                "type": "p"
+              },
+              {
+                "children": [
+                  {
+                    "text": "Te indicaré su descripción, material, categoría, precio y disponibilidad."
+                  }
+                ],
+                "type": "p"
+              }
+            ]
+          }
+        },
+        {
+          "outgoingEdgeId": "codigoMenu",
+          "id": "entradaCodigo",
+          "type": "text input",
+          "options": {
+            "labels": {
+              "placeholder": "Ejemplo: ABC123"
+            },
+            "variableId": "colibriCodigoProducto"
+          }
+        }
+      ],
+      "id": "codigo",
+      "title": "Consultar código · conectado al catálogo por WhatsApp"
+    },
+    {
+      "graphCoordinates": {
+        "x": 1000,
+        "y": -260
+      },
+      "blocks": [
+        {
+          "id": "enlaceCatalogo",
+          "type": "text",
+          "content": {
+            "richText": [
+              {
+                "children": [
+                  {
+                    "text": "💎 Descubre nuestras piezas aquí:"
+                  }
+                ],
+                "type": "p"
+              },
+              {
+                "children": [
+                  {
+                    "text": "{{catalogoUrl}}"
+                  }
+                ],
+                "type": "p"
+              },
+              {
+                "children": [
+                  {
+                    "text": "¿Te gustó alguna? Vuelve al menú y elige consultar por código, o escribe CODIGO seguido del código de la pieza en WhatsApp."
+                  }
+                ],
+                "type": "p"
+              }
+            ]
+          },
+          "outgoingEdgeId": "catalogoMenu"
+        }
+      ],
+      "id": "catalogo",
+      "title": "Catálogo"
+    },
+    {
+      "graphCoordinates": {
+        "x": 1000,
+        "y": 100
+      },
+      "blocks": [
+        {
+          "id": "preguntaDestinatario",
+          "type": "text",
+          "content": {
+            "richText": [
+              {
+                "children": [
+                  {
+                    "text": "🎁 ¡Vamos a buscar un detalle especial! ¿Para quién es el regalo?"
+                  }
+                ],
+                "type": "p"
+              }
+            ]
+          }
+        },
+        {
+          "outgoingEdgeId": "regaloOcasionEdge",
+          "id": "destinatarioInput",
+          "type": "text input",
+          "options": {
+            "labels": {
+              "placeholder": "Por ejemplo: mi mamá, mi pareja o para mí"
+            },
+            "variableId": "regaloPersonaVar"
+          }
+        }
+      ],
+      "id": "regaloPersona",
+      "title": "Regalo · para quién"
+    },
+    {
+      "graphCoordinates": {
+        "x": 1390,
+        "y": 100
+      },
+      "blocks": [
+        {
+          "id": "preguntaOcasion",
+          "type": "text",
+          "content": {
+            "richText": [
+              {
+                "children": [
+                  {
+                    "text": "¿Qué ocasión quieres celebrar? ✨"
+                  }
+                ],
+                "type": "p"
+              }
+            ]
+          }
+        },
+        {
+          "outgoingEdgeId": "regaloPresupuestoEdge",
+          "id": "ocasionInput",
+          "type": "text input",
+          "options": {
+            "labels": {
+              "placeholder": "Cumpleaños, aniversario, agradecimiento..."
+            },
+            "variableId": "regaloOcasionVar"
+          }
+        }
+      ],
+      "id": "regaloOcasion",
+      "title": "Regalo · ocasión"
+    },
+    {
+      "graphCoordinates": {
+        "x": 1780,
+        "y": 100
+      },
+      "blocks": [
+        {
+          "id": "preguntaPresupuesto",
+          "type": "text",
+          "content": {
+            "richText": [
+              {
+                "children": [
+                  {
+                    "text": "¿Qué presupuesto aproximado tienes en pesos mexicanos? Puedes indicar que aún no lo tienes definido."
+                  }
+                ],
+                "type": "p"
+              }
+            ]
+          }
+        },
+        {
+          "outgoingEdgeId": "regaloResumenEdge",
+          "id": "presupuestoInput",
+          "type": "text input",
+          "options": {
+            "labels": {
+              "placeholder": "Ejemplo: hasta $1,000 MXN"
+            },
+            "variableId": "regaloPresupuestoVar"
+          }
+        }
+      ],
+      "id": "regaloPresupuesto",
+      "title": "Regalo · presupuesto"
+    },
+    {
+      "graphCoordinates": {
+        "x": 2170,
+        "y": 100
+      },
+      "blocks": [
+        {
+          "id": "resumenRegalo",
+          "type": "text",
+          "content": {
+            "richText": [
+              {
+                "children": [
+                  {
+                    "text": "✨ Esta es tu búsqueda:"
+                  }
+                ],
+                "type": "p"
+              },
+              {
+                "children": [
+                  {
+                    "text": "Para: {{regaloPersona}}"
+                  }
+                ],
+                "type": "p"
+              },
+              {
+                "children": [
+                  {
+                    "text": "Ocasión: {{regaloOcasion}}"
+                  }
+                ],
+                "type": "p"
+              },
+              {
+                "children": [
+                  {
+                    "text": "Presupuesto: {{regaloPresupuesto}}"
+                  }
+                ],
+                "type": "p"
+              },
+              {
+                "children": [
+                  {
+                    "text": "Explora {{catalogoUrl}} o escribe AGENTE para pedir recomendaciones. Comparte este resumen con la persona que te atienda."
+                  }
+                ],
+                "type": "p"
+              }
+            ]
+          },
+          "outgoingEdgeId": "regaloMenu"
+        }
+      ],
+      "id": "regaloResumen",
+      "title": "Regalo · resumen"
+    },
+    {
+      "graphCoordinates": {
+        "x": 1000,
+        "y": 600
+      },
+      "blocks": [
+        {
+          "id": "preguntaPieza",
+          "type": "text",
+          "content": {
+            "richText": [
+              {
+                "children": [
+                  {
+                    "text": "💍 ¿Qué pieza estás buscando?"
+                  }
+                ],
+                "type": "p"
+              }
+            ]
+          }
+        },
+        {
+          "outgoingEdgeId": "piezaMaterialEdge",
+          "id": "tipoPiezaInput",
+          "type": "text input",
+          "options": {
+            "labels": {
+              "placeholder": "Anillo, cadena, pulsera, aretes u otra pieza"
+            },
+            "variableId": "piezaTipoVar"
+          }
+        }
+      ],
+      "id": "piezaTipo",
+      "title": "Pieza · tipo"
+    },
+    {
+      "graphCoordinates": {
+        "x": 1390,
+        "y": 600
+      },
+      "blocks": [
+        {
+          "id": "preguntaMaterial",
+          "type": "text",
+          "content": {
+            "richText": [
+              {
+                "children": [
+                  {
+                    "text": "¿Tienes algún material o detalle en mente? Si no, puedes decir sin preferencia."
+                  }
+                ],
+                "type": "p"
+              }
+            ]
+          }
+        },
+        {
+          "outgoingEdgeId": "piezaResumenEdge",
+          "id": "materialPiezaInput",
+          "type": "text input",
+          "options": {
+            "labels": {
+              "placeholder": "Ejemplo: plata, oro o sin preferencia"
+            },
+            "variableId": "piezaMaterialVar"
+          }
+        }
+      ],
+      "id": "piezaMaterial",
+      "title": "Pieza · material"
+    },
+    {
+      "graphCoordinates": {
+        "x": 1780,
+        "y": 600
+      },
+      "blocks": [
+        {
+          "id": "resumenPieza",
+          "type": "text",
+          "content": {
+            "richText": [
+              {
+                "children": [
+                  {
+                    "text": "Tu búsqueda: {{piezaTipo}}. Preferencias: {{piezaMaterial}}. ✨"
+                  }
+                ],
+                "type": "p"
+              },
+              {
+                "children": [
+                  {
+                    "text": "Revisa nuestras opciones en {{catalogoUrl}}."
+                  }
+                ],
+                "type": "p"
+              },
+              {
+                "children": [
+                  {
+                    "text": "Para conocer una pieza usa la consulta por código. Si necesitas recomendaciones, escribe AGENTE y comparte estas preferencias."
+                  }
+                ],
+                "type": "p"
+              }
+            ]
+          },
+          "outgoingEdgeId": "piezaMenu"
+        }
+      ],
+      "id": "piezaResumen",
+      "title": "Pieza · resumen"
+    },
+    {
+      "graphCoordinates": {
+        "x": 1000,
+        "y": 1050
+      },
+      "blocks": [
+        {
+          "id": "preguntaReparacion",
+          "type": "text",
+          "content": {
+            "richText": [
+              {
+                "children": [
+                  {
+                    "text": "🛠️ Cuéntanos qué pieza necesitas reparar y qué le ocurrió."
+                  }
+                ],
+                "type": "p"
+              },
+              {
+                "children": [
+                  {
+                    "text": "La viabilidad, el costo y el tiempo de reparación requieren valoración del equipo."
+                  }
+                ],
+                "type": "p"
+              }
+            ]
+          }
+        },
+        {
+          "outgoingEdgeId": "reparacionResumenEdge",
+          "id": "reparacionInput",
+          "type": "text input",
+          "options": {
+            "labels": {
+              "placeholder": "Describe brevemente tu pieza y la reparación"
+            },
+            "variableId": "reparacionVar"
+          }
+        }
+      ],
+      "id": "reparacion",
+      "title": "Reparación · descripción"
+    },
+    {
+      "graphCoordinates": {
+        "x": 1390,
+        "y": 1050
+      },
+      "blocks": [
+        {
+          "id": "resumenReparacion",
+          "type": "text",
+          "content": {
+            "richText": [
+              {
+                "children": [
+                  {
+                    "text": "Gracias por compartirlo: {{reparacionDescripcion}}."
+                  }
+                ],
+                "type": "p"
+              },
+              {
+                "children": [
+                  {
+                    "text": "Escribe AGENTE y comparte esta descripción para solicitar una valoración. Este mensaje no registra una reparación ni confirma un precio o fecha de entrega."
+                  }
+                ],
+                "type": "p"
+              }
+            ]
+          },
+          "outgoingEdgeId": "reparacionMenu"
+        }
+      ],
+      "id": "reparacionResumen",
+      "title": "Reparación · atención personal"
+    },
+    {
+      "graphCoordinates": {
+        "x": 1000,
+        "y": 1500
+      },
+      "blocks": [
+        {
+          "id": "datosNegocio",
+          "type": "text",
+          "content": {
+            "richText": [
+              {
+                "children": [
+                  {
+                    "text": "📍 Estamos ubicados en:"
+                  }
+                ],
+                "type": "p"
+              },
+              {
+                "children": [
+                  {
+                    "text": "{{ubicacionTienda}}"
+                  }
+                ],
+                "type": "p"
+              },
+              {
+                "children": [
+                  {
+                    "text": "🕒 Horarios de atención:"
+                  }
+                ],
+                "type": "p"
+              },
+              {
+                "children": [
+                  {
+                    "text": "{{horariosTienda}}"
+                  }
+                ],
+                "type": "p"
+              },
+              {
+                "children": [
+                  {
+                    "text": "Contacto: {{telefonoTienda}}"
+                  }
+                ],
+                "type": "p"
+              },
+              {
+                "children": [
+                  {
+                    "text": "Si necesitas ayuda para llegar o confirmar atención, escribe AGENTE."
+                  }
+                ],
+                "type": "p"
+              }
+            ]
+          },
+          "outgoingEdgeId": "horariosMenu"
+        }
+      ],
+      "id": "horarios",
+      "title": "Ubicación y horarios reales"
+    },
+    {
+      "graphCoordinates": {
+        "x": 1000,
+        "y": 2000
+      },
+      "blocks": [
+        {
+          "id": "solicitarAgente",
+          "type": "text",
+          "content": {
+            "richText": [
+              {
+                "children": [
+                  {
+                    "text": "💬 Será un gusto atenderte."
+                  }
+                ],
+                "type": "p"
+              },
+              {
+                "children": [
+                  {
+                    "text": "En WhatsApp escribe AGENTE para pausar el bot y solicitar atención personal. La respuesta dependerá de la disponibilidad del equipo."
+                  }
+                ],
+                "type": "p"
+              },
+              {
+                "children": [
+                  {
+                    "text": "Si estás probando en el navegador, escribe cualquier texto para volver al menú."
+                  }
+                ],
+                "type": "p"
+              }
+            ]
+          }
+        },
+        {
+          "outgoingEdgeId": "asesorMenu",
+          "id": "esperarAgente",
+          "type": "text input",
+          "options": {
+            "labels": {
+              "placeholder": "Escribe AGENTE en WhatsApp"
+            },
+            "variableId": "asesorVar"
+          }
+        }
+      ],
+      "id": "asesor",
+      "title": "Atención personal"
+    }
+  ],
+  "edges": [
+    {
+      "from": {
+        "eventId": "inicioColibri"
+      },
+      "id": "inicioBienvenida",
+      "to": {
+        "groupId": "bienvenida"
+      }
+    },
+    {
+      "from": {
+        "itemId": "opcion0",
+        "blockId": "opcionesMenu"
+      },
+      "id": "menuOpcion0",
+      "to": {
+        "groupId": "codigo"
+      }
+    },
+    {
+      "from": {
+        "itemId": "opcion1",
+        "blockId": "opcionesMenu"
+      },
+      "id": "menuOpcion1",
+      "to": {
+        "groupId": "catalogo"
+      }
+    },
+    {
+      "from": {
+        "itemId": "opcion2",
+        "blockId": "opcionesMenu"
+      },
+      "id": "menuOpcion2",
+      "to": {
+        "groupId": "regaloPersona"
+      }
+    },
+    {
+      "from": {
+        "itemId": "opcion3",
+        "blockId": "opcionesMenu"
+      },
+      "id": "menuOpcion3",
+      "to": {
+        "groupId": "piezaTipo"
+      }
+    },
+    {
+      "from": {
+        "itemId": "opcion4",
+        "blockId": "opcionesMenu"
+      },
+      "id": "menuOpcion4",
+      "to": {
+        "groupId": "reparacion"
+      }
+    },
+    {
+      "from": {
+        "itemId": "opcion5",
+        "blockId": "opcionesMenu"
+      },
+      "id": "menuOpcion5",
+      "to": {
+        "groupId": "horarios"
+      }
+    },
+    {
+      "from": {
+        "itemId": "opcion6",
+        "blockId": "opcionesMenu"
+      },
+      "id": "menuOpcion6",
+      "to": {
+        "groupId": "asesor"
+      }
+    },
+    {
+      "from": {
+        "blockId": "saludo"
+      },
+      "id": "bienvenidaMenu",
+      "to": {
+        "groupId": "menu"
+      }
+    },
+    {
+      "from": {
+        "blockId": "entradaCodigo"
+      },
+      "id": "codigoMenu",
+      "to": {
+        "groupId": "menu"
+      }
+    },
+    {
+      "from": {
+        "blockId": "enlaceCatalogo"
+      },
+      "id": "catalogoMenu",
+      "to": {
+        "groupId": "menu"
+      }
+    },
+    {
+      "from": {
+        "blockId": "destinatarioInput"
+      },
+      "id": "regaloOcasionEdge",
+      "to": {
+        "groupId": "regaloOcasion"
+      }
+    },
+    {
+      "from": {
+        "blockId": "ocasionInput"
+      },
+      "id": "regaloPresupuestoEdge",
+      "to": {
+        "groupId": "regaloPresupuesto"
+      }
+    },
+    {
+      "from": {
+        "blockId": "presupuestoInput"
+      },
+      "id": "regaloResumenEdge",
+      "to": {
+        "groupId": "regaloResumen"
+      }
+    },
+    {
+      "from": {
+        "blockId": "resumenRegalo"
+      },
+      "id": "regaloMenu",
+      "to": {
+        "groupId": "menu"
+      }
+    },
+    {
+      "from": {
+        "blockId": "tipoPiezaInput"
+      },
+      "id": "piezaMaterialEdge",
+      "to": {
+        "groupId": "piezaMaterial"
+      }
+    },
+    {
+      "from": {
+        "blockId": "materialPiezaInput"
+      },
+      "id": "piezaResumenEdge",
+      "to": {
+        "groupId": "piezaResumen"
+      }
+    },
+    {
+      "from": {
+        "blockId": "resumenPieza"
+      },
+      "id": "piezaMenu",
+      "to": {
+        "groupId": "menu"
+      }
+    },
+    {
+      "from": {
+        "blockId": "reparacionInput"
+      },
+      "id": "reparacionResumenEdge",
+      "to": {
+        "groupId": "reparacionResumen"
+      }
+    },
+    {
+      "from": {
+        "blockId": "resumenReparacion"
+      },
+      "id": "reparacionMenu",
+      "to": {
+        "groupId": "menu"
+      }
+    },
+    {
+      "from": {
+        "blockId": "datosNegocio"
+      },
+      "id": "horariosMenu",
+      "to": {
+        "groupId": "menu"
+      }
+    },
+    {
+      "from": {
+        "blockId": "esperarAgente"
+      },
+      "id": "asesorMenu",
+      "to": {
+        "groupId": "menu"
+      }
+    }
+  ],
+  "variables": [
+    {
+      "name": "nombreTienda",
+      "id": "nombreTiendaVar",
+      "isSessionVariable": false,
+      "value": "Joyería Colibrí Progreso"
+    },
+    {
+      "name": "catalogoUrl",
+      "id": "catalogoUrlVar",
+      "isSessionVariable": false,
+      "value": "http://209.46.124.12/api/catalogoProductos"
+    },
+    {
+      "name": "horariosTienda",
+      "id": "horariosTiendaVar",
+      "isSessionVariable": false,
+      "value": "Solicita los horarios actuales escribiendo AGENTE."
+    },
+    {
+      "name": "ubicacionTienda",
+      "id": "ubicacionTiendaVar",
+      "isSessionVariable": false,
+      "value": "Solicita nuestra ubicación escribiendo AGENTE."
+    },
+    {
+      "name": "telefonoTienda",
+      "id": "telefonoTiendaVar",
+      "isSessionVariable": false,
+      "value": "Solicita atención escribiendo AGENTE."
+    },
+    {
+      "name": "codigoProducto",
+      "id": "colibriCodigoProducto",
+      "isSessionVariable": false
+    },
+    {
+      "name": "regaloPersona",
+      "id": "regaloPersonaVar",
+      "isSessionVariable": false
+    },
+    {
+      "name": "regaloOcasion",
+      "id": "regaloOcasionVar",
+      "isSessionVariable": false
+    },
+    {
+      "name": "regaloPresupuesto",
+      "id": "regaloPresupuestoVar",
+      "isSessionVariable": false
+    },
+    {
+      "name": "piezaTipo",
+      "id": "piezaTipoVar",
+      "isSessionVariable": false
+    },
+    {
+      "name": "piezaMaterial",
+      "id": "piezaMaterialVar",
+      "isSessionVariable": false
+    },
+    {
+      "name": "reparacionDescripcion",
+      "id": "reparacionVar",
+      "isSessionVariable": false
+    },
+    {
+      "name": "solicitudAsesor",
+      "id": "asesorVar",
+      "isSessionVariable": false
+    }
+  ],
+  "theme": {},
+  "settings": {
+    "general": {
+      "isBrandingEnabled": true
+    }
+  },
+  "icon": "💍",
+  "folderId": null
+}

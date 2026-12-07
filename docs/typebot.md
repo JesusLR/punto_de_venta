@@ -44,11 +44,16 @@ que verifique al comprador.
 
 ### Plantilla en español con consulta por código
 
-Importa `docs/plantillas/typebot-joyeria-colibri-prueba.json` como un bot nuevo en
+Importa `docs/plantillas/typebot-joyeria-colibri-importar.json` como un bot nuevo en
 Typebot. Contiene siete opciones: consultar por código, catálogo, regalos, búsqueda
 de piezas, consulta de reparación, ubicación/horarios y asesor. Revisa la vista
 previa, publica y copia su nuevo ID público a `/whatsapp/typebot`. No basta con
 importar: el flujo debe estar publicado y el panel debe usar ese ID.
+
+El archivo de importación es una copia portátil sin IDs de instalación. Las
+coordenadas del diagrama son números, incluidos los valores negativos; guardarlos
+como texto causa `input validation failed`. El archivo anterior terminado en
+`-prueba.json` también conserva el flujo con esas coordenadas corregidas.
 
 Al iniciar el chat, Laravel proporciona nombre de tienda, enlace del catálogo,
 ubicación, horarios y teléfono desde APP_NAME/APP_URL y Configuración de portada.

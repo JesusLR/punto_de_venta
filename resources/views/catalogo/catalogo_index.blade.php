@@ -340,7 +340,7 @@
                 });
             }
 
-            var text = '¡Hola! Me interesa esta pieza de su catálogo:\n\n' +
+            var text = '¡Hola! ✨ Vi esta pieza en su catálogo y me gustaría conocer más detalles:\n\n' +
                        '*' + title + '*\n';
             if (code) {
                 text += 'Referencia: ' + code.toString().toUpperCase() + '\n';
@@ -348,13 +348,10 @@
             if (material) {
                 text += 'Material: ' + material + '\n';
             }
-            if (parseFloat(price) > 0) {
-                text += 'Precio en catálogo: $' + parseFloat(price).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + '\n';
-            }
             var enlaceProducto = new URL(window.location.pathname, window.location.origin);
             enlaceProducto.searchParams.set('buscar', title);
-            text += '\nVer en el catálogo:\n' + enlaceProducto.href + '\n';
-            text += '\n¿Me podrían confirmar su disponibilidad y orientarme para comprarla? ¡Gracias!';
+            text += '\nEnlace de la pieza:\n' + enlaceProducto.href + '\n';
+            text += '\n¿Está disponible? Me gustaría saber cómo puedo adquirirla. ¡Muchas gracias!';
 
             var phone = @json($telefonoWhatsapp);
             if (!phone) return;

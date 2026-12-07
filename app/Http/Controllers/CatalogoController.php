@@ -6,9 +6,27 @@ use App\Materiales;
 use App\Producto;
 use App\HomepageSetting;
 use Illuminate\Http\Request;
+use App\Services\CatalogoPdfService;
 
 class CatalogoController extends Controller
 {
+    private function visibleProducts()
+    {
+        return Producto::leftJoin('materiales', 'productos.id_material', '=', 'materiales.id')
+            ->with('imagenesAdicionales')->leftJoin('categorias', 'productos.id_categoria', '=', 'categorias.id')
+            ->where('productos.lActivo', 1)->where('productos.existencia', '>', 0)
+            ->select('productos.*', 'materiales.cNombreMaterial', 'categorias.cNombreCategoria')->orderBy('productos.id', 'desc');
+    }
+
+    public function descargarPdf(Request $request, CatalogoPdfService $catalogo)
+    {
+        $request->validate(['mostrar_precios'=>'sometimes|boolean']);
+        $products=$this->visibleProducts()->reorder()->orderBy('categorias.cNombreCategoria')
+            ->orderBy('materiales.cNombreMaterial')->orderBy('productos.descripcion')->orderBy('productos.id')->get();
+        return $catalogo->document($products,$request->boolean('mostrar_precios',true))
+            ->download('Catalogo - '.\Illuminate\Support\Str::slug(config('app.name')).' - '.now()->format('Y-m-d').'.pdf');
+    }
+
     public function index(){
 
         $telefonoWhatsapp = preg_replace('/\D/', '', (string) HomepageSetting::getValue('contact_phone', ''));
@@ -24,16 +42,7 @@ class CatalogoController extends Controller
         $lstProducto = array();
         $lstCategorias = Categorias::where('lActivo', 1)->get();
         $lstMateriales = Materiales::where('lActivo', 1)->get();
-        $productos = Producto::leftJoin('materiales', 'productos.id_material', '=', 'materiales.id')
-                    ->with('imagenesAdicionales')
-                    ->leftJoin('categorias', 'productos.id_categoria', '=', 'categorias.id')
-                    // ->where('productos.id_categoria', $categoria->id)
-                    // ->where('productos.id_material', $material->id)
-                    ->where('productos.lActivo', 1)
-                    ->where('productos.existencia', '>', 0)
-                    ->select('productos.*', 'materiales.cNombreMaterial', 'categorias.cNombreCategoria')
-                    ->orderBy('id', 'desc')
-                    ->get();
+        $productos = $this->visibleProducts()->get();
 
         if(!is_null($productos)){
             foreach($productos as $producto){

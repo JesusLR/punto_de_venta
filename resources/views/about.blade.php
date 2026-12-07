@@ -167,7 +167,7 @@
                     <div class="map-details h-100 d-flex flex-column justify-content-center">
                         <p class="font-serif-luxury mb-1" style="color:#D4AF37; text-transform:uppercase; letter-spacing:1px; font-size:0.85rem;">Visítanos</p>
                         <h3 class="font-serif-luxury mb-3" style="font-size:2rem; color:#111;">Nuestro Showroom</h3>
-                        <p style="color:#666; font-size:0.95rem; line-height:1.6;">Te invitamos a conocer nuestras instalaciones, donde podrás ver las colecciones en persona y recibir atención personalizada.</p>
+                        <p style="color:#666; font-size:0.95rem; line-height:1.6;">Te invitamos a conocer nuestras instalaciones, donde podrás ver las piezas en persona y recibir atención personalizada.</p>
                         
                         <ul class="info-list">
                             <li>
