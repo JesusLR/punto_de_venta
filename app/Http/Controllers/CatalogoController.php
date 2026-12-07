@@ -20,11 +20,29 @@ class CatalogoController extends Controller
 
     public function descargarPdf(Request $request, CatalogoPdfService $catalogo)
     {
-        $request->validate(['mostrar_precios'=>'sometimes|boolean']);
-        $products=$this->visibleProducts()->reorder()->orderBy('categorias.cNombreCategoria')
-            ->orderBy('materiales.cNombreMaterial')->orderBy('productos.descripcion')->orderBy('productos.id')->get();
+        $data=$request->validate(['mostrar_precios'=>'sometimes|boolean',
+            'categorias_modo'=>'sometimes|in:todas,elegidas','materiales_modo'=>'sometimes|in:todos,elegidos',
+            'categorias'=>'nullable|array|max:200','categorias.*'=>'integer|exists:categorias,id',
+            'materiales'=>'nullable|array|max:200','materiales.*'=>'integer|exists:materiales,id']);
+        $query=$this->visibleProducts();
+        foreach (['categorias'=>['categorias_modo','elegidas','productos.id_categoria'],'materiales'=>['materiales_modo','elegidos','productos.id_material']] as $key=>$filter) {
+            $selected=($data[$filter[0]] ?? (!empty($data[$key]) ? $filter[1] : '')) === $filter[1];
+            if (!$selected) continue;
+            if (empty($data[$key])) throw \Illuminate\Validation\ValidationException::withMessages([$key=>'Selecciona al menos una opción o incluye todas.']);
+            $query->whereIn($filter[2],array_unique($data[$key]));
+        }
+        $products=$query->reorder()->orderBy('categorias.cNombreCategoria')
+            ->orderBy('materiales.cNombreMaterial')->orderBy('productos.created_at','desc')->orderBy('productos.id','desc')->get();
         return $catalogo->document($products,$request->boolean('mostrar_precios',true))
             ->download('Catalogo - '.\Illuminate\Support\Str::slug(config('app.name')).' - '.now()->format('Y-m-d').'.pdf');
+    }
+
+    public function opcionesPdf()
+    {
+        return response()->json([
+            'categorias'=>Categorias::where('lActivo',1)->orderBy('cNombreCategoria')->get(['id','cNombreCategoria'])->map(function($row) { return ['id'=>$row->id,'nombre'=>$row->cNombreCategoria]; }),
+            'materiales'=>Materiales::where('lActivo',1)->orderBy('cNombreMaterial')->get(['id','cNombreMaterial'])->map(function($row) { return ['id'=>$row->id,'nombre'=>$row->cNombreMaterial]; }),
+        ])->header('Cache-Control','private, no-store');
     }
 
     public function index(){

@@ -35,6 +35,7 @@ Auth::routes([
         Route::middleware("auth")
             ->group(function () {
                 Route::get('/catalogo/descargar', 'CatalogoController@descargarPdf')->name('catalogo.descargar');
+                Route::get('/catalogo/opciones-pdf', 'CatalogoController@opcionesPdf')->name('catalogo.opciones-pdf');
                 Route::get('/facebook/publicaciones', 'FacebookPublicationController@index')->name('facebook.index');
                 Route::get('/facebook/publicaciones/historial', 'FacebookPublicationController@history')->name('facebook.history');
                 Route::get('/facebook/publicaciones/plantillas', 'FacebookMessageTemplateController@index')->name('facebook.templates.index');

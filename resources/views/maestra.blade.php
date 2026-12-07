@@ -465,7 +465,7 @@
                 <i class="fas fa-gem" style="color: #D4AF37;"></i>
                 <span>Ver Catálogo</span>
             </a>
-            <a class="sidebar-link" id="descargarCatalogoPdf" href="{{ route('catalogo.descargar') }}">
+            <a class="sidebar-link" id="descargarCatalogoPdf" href="{{ route('catalogo.descargar') }}" data-options-url="{{ route('catalogo.opciones-pdf') }}">
                 <i class="fas fa-file-download" style="color: #D4AF37;"></i>
                 <span>Descargar Catálogo</span>
             </a>
@@ -647,24 +647,10 @@
 <script src="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/js/select2.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script src="{{ asset('js/catalogo-pdf.js') }}?v=filtros-1" defer></script>
 
 <script type="text/javascript">
     $(function(){
-        $('#descargarCatalogoPdf').on('click', async function(event) {
-            event.preventDefault();
-            const result=await Swal.fire({
-                title:'Descargar catálogo',
-                text:'¿Deseas mostrar los precios de las piezas en el PDF?',
-                icon:'question', showDenyButton:true, showCancelButton:true,
-                confirmButtonText:'Con precios', denyButtonText:'Sin precios', cancelButtonText:'Cancelar',
-                buttonsStyling:false,
-                customClass:{confirmButton:'btn-modern btn-success-modern mx-1',denyButton:'btn-modern btn-primary-modern mx-1',cancelButton:'btn-modern mx-1'}
-            });
-            if (!result.isConfirmed && !result.isDenied) return;
-            const url=new URL(this.href,window.location.origin);
-            url.searchParams.set('mostrar_precios',result.isConfirmed?'1':'0');
-            window.location.assign(url.href);
-        });
         // Función para cargar notificaciones del sistema
         function cargarNotificaciones() {
             $.ajax({

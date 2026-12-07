@@ -13,10 +13,10 @@ class CatalogoPdfTest extends TestCase
         config(['database.default'=>'sqlite','database.connections.sqlite.database'=>':memory:']);
         Schema::create('productos',function(Blueprint $t) {
             $t->id();$t->string('codigo_barras');$t->string('descripcion');$t->decimal('precio_venta',9,2);
-            $t->integer('existencia');$t->boolean('lActivo');$t->integer('id_categoria');$t->integer('id_material');$t->string('img')->nullable();
+            $t->integer('existencia');$t->boolean('lActivo');$t->integer('id_categoria');$t->integer('id_material');$t->string('img')->nullable();$t->timestamp('created_at')->nullable();
         });
-        Schema::create('materiales',function(Blueprint $t) {$t->id();$t->string('cNombreMaterial');});
-        Schema::create('categorias',function(Blueprint $t) {$t->id();$t->string('cNombreCategoria');});
+        Schema::create('materiales',function(Blueprint $t) {$t->id();$t->string('cNombreMaterial');$t->boolean('lActivo')->default(true);});
+        Schema::create('categorias',function(Blueprint $t) {$t->id();$t->string('cNombreCategoria');$t->boolean('lActivo')->default(true);});
         Schema::create('producto_imagenes',function(Blueprint $t) {$t->id();$t->unsignedBigInteger('producto_id');$t->string('archivo');});
         DB::table('materiales')->insert([['id'=>1,'cNombreMaterial'=>'PLATA'],['id'=>2,'cNombreMaterial'=>'ORO']]);
         DB::table('categorias')->insert([['id'=>1,'cNombreCategoria'=>'ANILLO'],['id'=>2,'cNombreCategoria'=>'PULSERA']]);
@@ -26,6 +26,8 @@ class CatalogoPdfTest extends TestCase
         foreach([5=>4.99,6=>5] as $id=>$price) DB::table('productos')->insert(['id'=>$id,'codigo_barras'=>'COD'.$id,
             'descripcion'=>'Pieza '.$id,'precio_venta'=>$price,'lActivo'=>1,'existencia'=>1,'id_material'=>1,'id_categoria'=>2]);
         DB::table('productos')->insert(['id'=>7,'codigo_barras'=>'COD7','descripcion'=>'Pulsera de oro','precio_venta'=>900,'lActivo'=>1,'existencia'=>1,'id_material'=>2,'id_categoria'=>2]);
+        DB::table('productos')->where('id',5)->update(['created_at'=>'2026-12-07 10:00:00','descripcion'=>'Z pieza nueva']);
+        DB::table('productos')->where('id',6)->update(['created_at'=>'2026-12-01 10:00:00','descripcion'=>'A pieza anterior']);
         $this->get(route('catalogo.descargar'))->assertRedirect(route('login'));
         $user=new User;$user->forceFill(['id'=>1,'name'=>'Prueba','email'=>'pdf@test.local']);$this->actingAs($user);
         $this->withoutExceptionHandling();
@@ -42,5 +44,13 @@ class CatalogoPdfTest extends TestCase
         $this->assertSame('$5.00 MXN',$items[4]['precio']);
         $this->get(route('catalogo.descargar',['mostrar_precios'=>0]))->assertOk();
         $this->assertSame([null,null,null,null,null],$items->pluck('precio')->all());
+        $this->get(route('catalogo.opciones-pdf'))->assertOk()->assertJsonCount(2,'categorias')->assertJsonCount(2,'materiales');
+        $this->get(route('catalogo.descargar',['categorias_modo'=>'elegidas','categorias'=>[2],'materiales_modo'=>'elegidos','materiales'=>[1]]))->assertOk();
+        $this->assertSame(['COD5','COD6'],$items->pluck('codigo')->all());
+        $this->assertSame([2],$sections->pluck('start_page')->all());
+        $this->get(route('catalogo.descargar',['categorias'=>[1,2],'materiales'=>[1]]))->assertOk();
+        $this->assertSame(['COD1','COD5','COD6'],$items->pluck('codigo')->all());
+        $this->withExceptionHandling();
+        $this->get(route('catalogo.descargar',['categorias_modo'=>'elegidas']))->assertSessionHasErrors('categorias');
     }
 }
