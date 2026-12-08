@@ -246,8 +246,6 @@ class FacebookCatalog
             'tienda' => config('app.name'), 'catalogo' => url('/api/catalogoProductos'), 'cantidad' => (string) count($items),
         ]);
         if ($general) {
-            $references=array_values(array_unique(array_filter(array_column($items,'reference'),function($value) {return $value!=='';})));
-            if($references) $caption.="\n\nReferencias de esta selección: ".implode(', ',$references).'.';
             $caption.="\n\n".app(FacebookConsultation::class)->invitation();
         }
         if (mb_strlen($caption) > 6000) return null;

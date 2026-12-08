@@ -125,7 +125,7 @@ class FacebookPublicationsTest extends TestCase
         $this->product(['codigo_barras'=>'RQ07']);
         FacebookPublicationSetting::find(1)->update(['post_template'=>'Descubre la selección de {tienda}.','template'=>'{descripcion}']);
         $row=$this->preview();
-        $this->assertStringContainsString('Referencias de esta selección: RQ07',$row->caption);
+        $this->assertStringNotContainsString('Referencias de esta selección:',$row->caption);
         $this->assertStringContainsString('https://wa.me/529994459061',$row->caption);
         $this->assertStringContainsString('Referencia: RQ07',$row->items->first()->caption);
         $this->assertStringContainsString(rawurlencode('COLIBRI: CODIGO RQ07'),$row->items->first()->caption);
