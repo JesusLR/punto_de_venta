@@ -1,5 +1,44 @@
 # Publicaciones de Facebook
 
+## Reels automáticos en el calendario
+
+En **Calendario de 4 semanas → Videos de los martes**, selecciona **Generar y publicar como reel automáticamente**, elige de 3 a 6 piezas y guarda. Esta opción requiere los permisos existentes `manage_facebook` y `publish_facebook`. Aplica a los martes de hoy en adelante del calendario seleccionado. Los demás días y los otros horarios conservan su funcionamiento. La migración agrega la opción inicialmente desactivada y no cambia ni activa calendarios existentes.
+
+Se reutilizan la regla actual del horario, categorías, materiales, disponibilidad, sin incluir precios en el video ni el precio automático de la plantilla; puedes editar la plantilla del martes desde su tarjeta. El sistema prepara el MP4 hasta diez minutos antes y comienza el envío a la hora del horario, en America/Mexico_City. Meta puede tardar unos minutos adicionales en procesarlo. Si no está listo, hay un margen de quince minutos desde la hora programada; después se omite. No se recuperan automáticamente horarios perdidos durante una caída del cron.
+
+La publicación es un **reel público** de la página indicada en `FACEBOOK_PAGE_ID`, con el token de página existente. Se utiliza la [API oficial de Reels de Meta](https://developers.facebook.com/docs/video-api/guides/reels-publishing/), versión configurada (actualmente v27.0): `/{page_id}/video_reels` para iniciar, carga binaria por HTTPS a `rupload.facebook.com`, y finalización con `upload_phase=finish`, `video_state=PUBLISHED`. Requiere `pages_show_list`, `pages_read_engagement`, `pages_manage_posts` y la tarea `CREATE_CONTENT`. El token se mantiene exclusivamente en el servidor. No hace falta un enlace público al MP4.
+
+Los productos, fotos, material, precio, filtros, textos, página y controles de activación se vuelven a comprobar antes de enviar y antes de finalizar en Meta. Si cambian, se omite el reel completo. El MP4 conserva el diseño de las historias, referencias, materiales y cierre de marca/contacto, sin precios ni música. Usa H.264, 1080 × 1920, 25 fps y GOP de dos segundos. Las fotos originales no se modifican.
+
+**Activación en Ubuntu**, tras bajar los cambios:
+
+```bash
+cd /var/www/punto_venta
+sudo apt update
+sudo apt install ffmpeg
+sudo -u www-data /usr/bin/ffmpeg -version
+composer dump-autoload -o
+php artisan migrate --force
+php artisan config:clear
+php artisan view:clear
+```
+
+Mantén en `.env` `FFMPEG_BINARY=/usr/bin/ffmpeg` y los valores existentes de Facebook, incluido `FACEBOOK_ALLOW_LIVE_PUBLISHING=true` para el envío real. No cambies las variables ni el registro del webhook de WhatsApp. `www-data` necesita escritura en `storage` y `bootstrap/cache`. No ejecutes comandos `fresh`, `refresh` ni `rollback` para desplegar.
+
+Se conserva **una sola entrada de cron**, si ya está instalada no añadas otra:
+
+```cron
+* * * * * cd /var/www/punto_venta && /usr/bin/php artisan schedule:run >> /var/www/punto_venta/storage/logs/scheduler.log 2>&1
+```
+
+El programador ejecuta `facebook:reels` y `facebook:videos` en segundo plano cada minuto. El primero reserva la ocurrencia y publica; el segundo genera un MP4 pendiente por vez, priorizando los automáticos. Se combinan bloqueos de proceso, actualizaciones condicionales y la clave única compartida con los horarios normales para evitar duplicados. No publiques una segunda copia manual del video si el historial indica envío en curso.
+
+Primero puedes usar **Vista previa de este día**: crea una copia de video para revisar y descargar que **no está vinculada al envío automático**. En Laragon procesa la vista previa con `php artisan facebook:videos`; en Ubuntu basta esperar al cron. Después activa la opción de los martes y comprueba que estén activos también el calendario, el horario y la publicación automática general, que exista una publicación manual confirmada y no haya envíos inciertos pendientes. La primera publicación real sigue dependiendo de esas configuraciones del panel; este despliegue no envía ni activa nada por sí solo.
+
+El historial muestra **Reel**, las piezas, **Preparando video**, omisiones, rechazos y el ID de video de Meta desde que se conoce. Un ID asignado o un video `ready` no significan publicación confirmada. Después de finalizar la carga se consulta `GET /{video_id}?fields=status` hasta confirmar que la fase de publicación está completada y publicada. Se realizan únicamente consultas durante veinte minutos; ante una interrupción o respuesta incierta, no se repiten inicio, carga ni finalización. Si no se confirma, revisa Facebook y resuelve el registro desde el historial. Mientras exista una publicación incierta, se bloquean nuevos envíos reales. La revisión manual de un reel se habilita después de veinte minutos.
+
+Se limita localmente a treinta intentos de reels por página/configuración en veinticuatro horas. Conserva espacio para los MP4 privados y mantén un solo cron activo del proyecto. Si se revocan los permisos del usuario que configuró los videos, se detienen sus próximos envíos automáticos. Volver a preparación manual o pausar el calendario cancela los reels pendientes al validarlos, sin eliminar archivos o publicaciones anteriores.
+
 Publicaciones con uno o varios productos, una foto JPEG/PNG real por producto y un único texto conjunto, en una página de Facebook. Se administra en **Configuraciones → Publicaciones de Facebook** (`/facebook/publicaciones`). No publica en perfiles personales ni Instagram.
 
 ## Varios productos en una publicación
@@ -226,6 +265,56 @@ Cada lunes a las 08:05 CDMX, `facebook:monitor --weekly` guarda un resumen de la
 
 Prueba controlada después de migrar: guardar plantillas y regla por horario, generar vista previa y usar **Simular envío**. Esto no contacta a Meta. `php artisan facebook:monitor --weekly` prueba el reporte sin contactar a Meta. `php artisan facebook:monitor` comprueba la conexión mediante GET, sin publicar. No ejecutar `facebook:dispatch` como prueba si hay horarios activos y envío real habilitado. La activación de horarios y los envíos reales permanecen bajo control del administrador.
 
+## Referencias y calendario editorial de cuatro semanas
+
+Las nuevas vistas previas añaden a cada foto su código real si la plantilla no lo
+incluye, una invitación a consultar por WhatsApp y, si existe un teléfono válido en
+Configuración Portada (`contact_phone`), un enlace a ese número. El mensaje usa la
+palabra de activación configurada seguida de `: CODIGO referencia`. El texto
+principal incluye las referencias de la selección y un enlace para iniciar el bot.
+Sin teléfono válido se conserva la invitación, sin inventar un número. Las historias
+verticales también muestran la referencia. No se modifican publicaciones históricas;
+las vistas previas anteriores deben regenerarse porque cambia el texto y su huella.
+
+Desde Publicaciones de Facebook > Calendario de 4 semanas, crear un plan con fecha
+de inicio y uno de los horarios existentes. Se generan 28 días y 16 plantillas
+editables. El plan inicia **en pausa** y puede previsualizarse y simularse sin
+activarlo. Selección inicial:
+
+| Día | Contenido | Ejecución |
+| --- | --- | --- |
+| Lunes | Piezas recién agregadas | Catálogo automático |
+| Martes | Video corto mostrando una pieza | Preparación/publicación manual |
+| Miércoles | Ideas para regalo | Selección variada automática |
+| Jueves | Consejo de cuidado o materiales | Preparación/publicación manual |
+| Viernes | Favoritos y más vendidos | Regla mixta con ventas reales de 30 días |
+| Sábado | Empaque, reparación o experiencia de cliente | Preparación/publicación manual |
+| Domingo | Piezas disponibles y atención | Historias automáticas |
+
+El plan activo sustituye regla y destino de **ese horario**, manteniendo su hora,
+cantidad, filtros y precio. No altera los otros horarios. En días manuales suspende
+los envíos automáticos de ese horario y muestra una tarea en el calendario y en los
+avisos/campana. Marcar la tarea completada es una confirmación del administrador;
+no carga archivos ni publica videos, consejos o testimonios. Preparar contenido real,
+verificar consejos y obtener autorización de clientes cuando corresponda.
+
+Pausar el plan o llegar al final de sus 28 días devuelve el horario a su configuración
+habitual: **no pausa la publicación automática general**. Se requiere el permiso de
+publicar, servidor listo, primera publicación manual y ausencia de envíos inciertos
+para activar. También deben estar activos la automatización general y el horario.
+No se permite superponer dos calendarios activos en un mismo horario/periodo.
+Cada día tiene notas, plantilla editable y botón de vista previa. Las entregas se
+asocian al día y conservan estados individuales. Las claves de ocurrencia existentes
+siguen impidiendo duplicar el mismo horario/fecha/hora, incluso al activar un plan.
+
+Desplegar la migración aditiva `2026_12_07_000001_create_facebook_editorial_calendar`
+con `php artisan migrate --force`, seguido de `php artisan view:clear` y
+`php artisan config:clear`. No se activa ningún plan ni se cambia la programación
+existente al migrar. El cron de schedule:run ya instalado es suficiente. Primero
+revisar teléfono, generar un plan, previsualizar y simular sus días; activar solo
+después de revisar el contenido. No ejecutar facebook:dispatch como prueba con
+envío real habilitado.
+
 ## Historias de Facebook
 
 La migración `2026_12_03_000002_add_facebook_stories` agrega destino, límite de historias, archivos privados y relación entre entregas. Los horarios y registros existentes conservan **Publicación** (`feed`): no se activan historias ni se alteran existencias o fotos del catálogo.
@@ -253,3 +342,47 @@ php artisan config:clear
 ```
 
 Mantener el cron existente de `schedule:run` cada minuto. Para probar sin publicar: mantener la publicación automática pausada, elegir destino y máximo de historias, guardar, generar una vista previa del horario, revisar las imágenes verticales y pulsar **Simular** para el destino deseado. La simulación consume únicamente los destinos elegidos sin contactar a Meta. Para una prueba real controlada generar otra vista previa y confirmar **PUBLICAR** en el destino elegido; solo después activar los horarios deseados. No ejecutar `facebook:dispatch` como prueba con envío real y horarios activos.
+# Videos verticales del catálogo
+
+En **Publicaciones de Facebook → Crear video** se prepara un MP4 vertical con 3 a 6 piezas, tomando la regla, categorías y materiales de un horario guardado. Si es selección manual, se usan las primeras piezas hasta la cantidad solicitada. Los horarios pueden estar pausados: generar un video no los activa. El martes del calendario también tiene acceso a esta pantalla.
+
+Cada pieza aparece cinco segundos, con transiciones de 0.6 segundos, material y referencia, sin precios. El cierre dura tres segundos e incluye el nombre de la aplicación y el teléfono configurado. El video es 1080 × 1920, H.264, sin música y descargable para subirlo manualmente como video o reel. No se llama a Meta ni se publica automáticamente. Generar o descargar no marca como completada la tarea del calendario.
+
+## Instalar y desplegar los videos en Ubuntu
+
+Desde `/var/www/punto_venta`, después de bajar los cambios:
+
+```bash
+sudo apt update
+sudo apt install ffmpeg
+/usr/bin/ffmpeg -version
+composer dump-autoload -o
+php artisan migrate --force
+php artisan config:clear
+php artisan view:clear
+sudo -u www-data /usr/bin/ffmpeg -version
+```
+
+En el `.env` del servidor se puede fijar la ruta del ejecutable:
+
+```env
+FFMPEG_BINARY=/usr/bin/ffmpeg
+```
+
+Se requiere PHP GD con soporte TrueType, espacio para MP4 y permiso de escritura de `www-data` en `storage` y `bootstrap/cache`, como el resto de Laravel. Los archivos son privados en `storage/app/facebook-videos`; no requieren `storage:link`. El ejecutable descargado en el ambiente local Windows queda en `storage/app/ffmpeg` y no se incorpora al repositorio.
+
+El cron de Laravel existente debe mantenerse, sin duplicarlo:
+
+```cron
+* * * * * cd /var/www/punto_venta && /usr/bin/php artisan schedule:run >> /var/www/punto_venta/storage/logs/scheduler.log 2>&1
+```
+
+La tarea `facebook:videos` procesa un pendiente por ejecución, mediante un bloqueo global y una transición condicional de estado. Se ejecuta en segundo plano y limita cada FFmpeg a diez minutos; una generación interrumpida se marca fallida tras veinte minutos. No reintenta videos ya terminados. Cada usuario puede tener un video en espera o generación a la vez, y solo puede consultar y descargar sus propios videos con el permiso existente de Facebook. Se revisa stock y foto tanto antes como después de generar: si cambian, se descarta el resultado.
+
+Para una prueba controlada, crea un video desde el panel y espera al siguiente minuto. Para procesarlo inmediatamente, sustituye `ID` por el número de la dirección de la vista previa:
+
+```bash
+sudo -u www-data /usr/bin/php artisan facebook:videos --id=ID
+```
+
+En Laragon sin cron, ejecuta `php artisan facebook:videos` desde la carpeta del proyecto después de solicitarlo en el panel. Revisa la vista previa y descarga el MP4. Su publicación queda completamente bajo tu control. Los videos descargados conservan los datos del momento de creación: revisa disponibilidad y precios antes de compartirlos. Los archivos se conservan; incluye esta carpeta en tu política de espacio y respaldos.

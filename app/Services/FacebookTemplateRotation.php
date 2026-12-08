@@ -17,13 +17,13 @@ class FacebookTemplateRotation
         $ids = array_values(array_unique(array_map('intval', $slot->template_ids ?? [])));
         $templates = FacebookMessageTemplate::whereIn('id', $ids)->get()->keyBy('id');
         $ids = array_values(array_filter($ids, function ($id) use ($templates) { return $templates->has($id); }));
-        if (!$ids) return $settings;
+        if (!$ids) return app(FacebookEditorialCalendar::class)->settings($slot,$settings);
         $day = Carbon::parse('2026-01-01', 'America/Mexico_City')->diffInDays(Carbon::now('America/Mexico_City')->startOfDay());
         $template = $templates[$ids[($day + (int) $slot->id - 1) % count($ids)]];
         $settings->template = $template->template;
         $settings->post_template = $template->post_template;
         $settings->setAttribute('selected_template_id', $template->id);
-        return $settings;
+        return app(FacebookEditorialCalendar::class)->settings($slot,$settings);
     }
 
     public function snapshot(FacebookPublicationSetting $settings): array

@@ -5,9 +5,13 @@
 <div class="container-fluid px-0 px-md-3 fb-studio fb-preview-page">
     <header class="fb-hero"><div><span class="fb-eyebrow">ANTES DE COMPARTIR</span><h1>Vista previa de la publicación</h1><p>Revisa cada detalle de tus piezas y el mensaje que recibirán tus clientes.</p><span class="fb-badge fb-status-{{ $preview->status }}">{{ \App\FacebookPublication::LABELS[$preview->status] }}</span></div><div class="fb-hero-mark" aria-hidden="true"><i class="far fa-eye"></i></div></header>
     <nav class="fb-section-nav" aria-label="Navegación de la vista previa"><a href="{{ route('facebook.index') }}"><i class="fas fa-arrow-left" aria-hidden="true"></i>Volver a publicaciones</a><span class="fb-preview-nav-note"><i class="fas fa-lock" aria-hidden="true"></i>Revisar esta pantalla no publica nada</span></nav>
-    @if(session('mensaje'))<div class="alert alert-info" role="status">{{ session('mensaje') }}</div>@endif
+    @include('facebook.feedback', ['feedbackIcon'=>['published'=>'success','simulated'=>'success','failed'=>'error','uncertain'=>'warning','skipped'=>'info'][$preview->status] ?? 'info'])
     @if($errors->any())<div class="alert alert-danger">@foreach($errors->all() as $error)<div>{{ $error }}</div>@endforeach</div>@endif
     @include('facebook.story-preview')
+    @if($preview->editorial_day_id)
+    @php($editorialDay=\App\FacebookEditorialDay::find($preview->editorial_day_id))
+    @if($editorialDay)<div class="fb-note">Calendario · {{ $editorialDay->date->format('d/m/Y') }} · {{ $editorialDay->title }}</div>@endif
+    @endif
     @if($preview->product_id)
     @if($preview->message_template_id && $preview->destination !== 'story')<div class="fb-note">Plantilla del horario: <strong>{{ optional(\App\FacebookMessageTemplate::find($preview->message_template_id))->name ?: 'Plantilla guardada en esta vista previa' }}</strong>. Estos textos se conservarán para este envío aunque cambie el día.</div>@endif
     <p class="fb-preview-destination">Página de destino: <strong>{{ $preview->page_id ?: 'Pendiente de configurar en el servidor' }}</strong></p>

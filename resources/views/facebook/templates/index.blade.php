@@ -3,7 +3,7 @@
 @section('contenido')
 <div class="container-fluid px-0 px-md-3">
     <div class="productos-header mb-4"><div><span class="workspace-eyebrow">Publicaciones de Facebook</span><h1 class="h3">Plantillas para cada ocasión</h1><p class="mb-0">Guarda el mensaje principal y la descripción de las fotos para usarlos cuando lo necesites.</p></div><a class="btn-modern btn-success-modern" href="{{ route('facebook.templates.create') }}"><i class="fas fa-plus" aria-hidden="true"></i>Nueva plantilla</a></div>
-    @if(session('mensaje'))<div class="alert alert-success" role="status">{{ session('mensaje') }}</div>@endif
+    @include('facebook.feedback')
     <p class="text-muted">Las plantillas se cargan desde <a href="{{ route('facebook.index') }}">Publicaciones de Facebook</a>. Crear, editar o eliminar una plantilla no cambia los mensajes que ya tienes configurados ni envía publicaciones.</p>
     <div class="row">@forelse($templates as $template)<div class="col-lg-6 mb-4"><div class="filters-container p-4 h-100">
         <span class="workspace-eyebrow">{{ $template->occasion ?: 'Personalizada' }}</span><h2 class="h5">{{ $template->name }}</h2>

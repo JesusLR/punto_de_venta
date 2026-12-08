@@ -9,6 +9,7 @@ class FacebookPublication extends Model
     protected $casts = ['attempted_at' => 'datetime', 'published_at' => 'datetime', 'expires_at' => 'datetime', 'user_id' => 'integer', 'selection_ids'=>'array', 'parent_publication_id'=>'integer'];
 
     public const LABELS = [
+        'preparing' => 'Preparando video',
         'draft' => 'Vista previa', 'skipped' => 'Omitida', 'uncertain' => 'Incierta · revisar',
         'published' => 'Publicada', 'failed' => 'Rechazada', 'simulated' => 'Simulada',
         'not_published' => 'Revisada · no publicada',
@@ -32,6 +33,7 @@ class FacebookPublication extends Model
 
     public function destinationLabel(): string
     {
+        if ($this->destination === 'reel') return 'Reel';
         return $this->destination === 'story' ? 'Historia' : 'Publicación';
     }
 
@@ -42,6 +44,7 @@ class FacebookPublication extends Model
 
     public function reviewWaitMinutes(): int
     {
+        if ($this->destination === 'reel') return 20;
         $rootId=$this->parent_publication_id ?: $this->id;
         $group=static::where('parent_publication_id',$rootId)->orWhere('id',$rootId)->withCount('items')->get();
         if ($group->count()>1) {

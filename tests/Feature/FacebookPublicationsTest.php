@@ -20,6 +20,7 @@ class FacebookPublicationsTest extends TestCase
             'facebook_publications.page_id' => '123456', 'facebook_publications.page_token' => 'test-secret-do-not-persist',
             'facebook_publications.version' => 'v27.0', 'facebook_publications.allow_live' => false]);
         Carbon::setTestNow(Carbon::parse('2026-12-01 16:00:00', 'UTC')); // 10:00 CDMX
+        Schema::create('homepage_settings',function(Blueprint $t) {$t->bigIncrements('id');$t->string('key')->unique();$t->text('value')->nullable();$t->timestamps();});
         foreach (['2014_10_12_000000_create_users_table.php', '2020_03_04_190205_create_productos_table.php', '2026_11_10_000005_create_producto_imagenes_table.php', '2026_12_01_000001_create_facebook_publications_tables.php'] as $file) require_once database_path('migrations/'.$file);
         (new \CreateUsersTable)->up();
         Schema::table('users', function (Blueprint $t) { $t->unsignedBigInteger('role_id')->nullable(); });
@@ -54,6 +55,12 @@ class FacebookPublicationsTest extends TestCase
         (new \AddFacebookAutomation)->up();
         require_once database_path('migrations/2026_12_03_000002_add_facebook_stories.php');
         (new \AddFacebookStories)->up();
+        require_once database_path('migrations/2026_12_07_000001_create_facebook_editorial_calendar.php');
+        (new \CreateFacebookEditorialCalendar)->up();
+        require_once database_path('migrations/2026_12_07_000002_create_facebook_videos.php');
+        (new \CreateFacebookVideos)->up();
+        require_once database_path('migrations/2026_12_07_000003_add_automatic_facebook_reels.php');
+        (new \AddAutomaticFacebookReels)->up();
         // Existing tests also cover compatibility with the earlier single-template format.
         FacebookPublicationSetting::find(1)->update(['post_template'=>null]);
         $this->admin = User::create(['name' => 'Admin', 'email' => 'admin@test.local', 'password' => 'test']);
@@ -71,6 +78,10 @@ class FacebookPublicationsTest extends TestCase
 
     protected function tearDown(): void
     {
+        foreach(\App\FacebookVideo::all() as $video) {
+            $directory=$video->directoryPath();
+            if(is_dir($directory)) {foreach(glob($directory.'/*') ?: [] as $file) if(is_file($file)) unlink($file);rmdir($directory);}
+        }
         foreach (Schema::hasColumn('facebook_publications','story_asset') ? FacebookPublication::whereNotNull('story_asset')->pluck('story_asset') : [] as $asset) {
             if (preg_match('/^[a-f0-9-]+\.jpg$/D',$asset)) {
                 $path=storage_path('app/facebook-stories/'.$asset);
@@ -101,6 +112,82 @@ class FacebookPublicationsTest extends TestCase
     private function preview(): FacebookPublication
     {
         return app(FacebookPublisher::class)->preview(FacebookPublicationSlot::findOrFail(1), $this->admin->id);
+    }
+
+    public function test_publications_include_real_references_and_configured_whatsapp_consultation()
+    {
+        \App\HomepageSetting::setValue('contact_phone','9994459061');
+        \App\HomepageSetting::setValue('wa_typebot_trigger','COLIBRI');
+        $this->product(['codigo_barras'=>'RQ07']);
+        FacebookPublicationSetting::find(1)->update(['post_template'=>'Descubre la selección de {tienda}.','template'=>'{descripcion}']);
+        $row=$this->preview();
+        $this->assertStringContainsString('Referencias de esta selección: RQ07',$row->caption);
+        $this->assertStringContainsString('https://wa.me/529994459061',$row->caption);
+        $this->assertStringContainsString('Referencia: RQ07',$row->items->first()->caption);
+        $this->assertStringContainsString(rawurlencode('COLIBRI: CODIGO RQ07'),$row->items->first()->caption);
+        $this->assertSame('simulated',app(FacebookPublisher::class)->publishPreview($row->id,1,true)->status);
+        Http::assertNothingSent();
+    }
+
+    public function test_calendar_creates_four_weeks_paused_and_can_preview_without_publishing()
+    {
+        $this->product();
+        $this->post(route('facebook.calendar.store'),['slot_id'=>1,'start_date'=>'2026-12-07'])->assertSessionHasNoErrors();
+        $plan=\App\FacebookEditorialPlan::firstOrFail();
+        $this->assertFalse($plan->enabled);
+        $this->assertCount(28,$plan->days);
+        $this->assertCount(16,$plan->days->where('mode','auto'));
+        $this->assertCount(12,$plan->days->where('mode','manual'));
+        $this->get(route('facebook.calendar'))->assertOk()->assertSee('Cuatro semanas para conectar');
+        $day=$plan->days->first();
+        $this->post(route('facebook.calendar.preview',$day->id))->assertRedirect();
+        $row=FacebookPublication::latest('id')->first();
+        $this->assertEquals($day->id,$row->editorial_day_id);
+        $this->assertStringContainsString('más recientemente',$row->caption);
+        $this->assertSame('simulated',app(FacebookPublisher::class)->publishPreview($row->id,1,true)->status);
+        Http::assertNothingSent();
+    }
+
+    public function test_active_calendar_dispatches_catalog_days_once_and_keeps_manual_days_as_tasks()
+    {
+        Carbon::setTestNow(Carbon::parse('2026-12-07 16:00:00','UTC'));
+        $product=$this->product();$this->firstPublished($product);
+        $calendar=app(\App\Services\FacebookEditorialCalendar::class);
+        $plan=$calendar->create(FacebookPublicationSlot::find(1),Carbon::parse('2026-12-07','America/Mexico_City'));
+        $plan->update(['enabled'=>true]);FacebookPublicationSetting::find(1)->update(['enabled'=>true]);
+        $this->fakeMulti();
+        $this->assertSame(1,app(FacebookPublisher::class)->dispatch());
+        $this->assertSame(0,app(FacebookPublisher::class)->dispatch());
+        $row=FacebookPublication::where('origin','scheduled')->firstOrFail();
+        $this->assertNotNull($row->editorial_day_id);$this->assertSame('published',$row->status);
+        Http::assertSentCount(2);
+        Carbon::setTestNow(Carbon::parse('2026-12-08 16:00:00','UTC'));
+        $this->assertSame(0,app(FacebookPublisher::class)->dispatch());Http::assertSentCount(2);
+        $this->assertStringContainsString('Video corto',implode(' ',app(\App\Services\FacebookAutomationReport::class)->alerts()));
+        $outside=$calendar->scheduledSlot(FacebookPublicationSlot::find(1),Carbon::parse('2027-01-04','America/Mexico_City'));
+        $this->assertNull($outside->editorial_day_id);
+        $this->assertTrue($outside->enabled);
+    }
+
+    public function test_calendar_activation_prevents_overlaps_and_sunday_publishes_stories()
+    {
+        Carbon::setTestNow(Carbon::parse('2026-12-13 16:00:00','UTC'));
+        $this->storyPreview('story',1);
+        $slot=FacebookPublicationSlot::find(1);$slot->update(['destination'=>'feed']);
+        $this->firstPublished(Producto::first());
+        $calendar=app(\App\Services\FacebookEditorialCalendar::class);
+        $start=Carbon::parse('2026-12-07','America/Mexico_City');
+        $plan=$calendar->create($slot,$start);$this->fakeStories();
+        $this->post(route('facebook.calendar.state',$plan->id),['enabled'=>1])->assertSessionHasNoErrors();
+        $this->assertTrue($plan->fresh()->enabled);
+        $other=$calendar->create($slot,$start);
+        $this->post(route('facebook.calendar.state',$other->id),['enabled'=>1])->assertSessionHasErrors('enabled');
+        $this->assertFalse($other->fresh()->enabled);
+        FacebookPublicationSetting::find(1)->update(['enabled'=>true]);
+        $this->assertSame(1,app(FacebookPublisher::class)->dispatch());
+        $row=FacebookPublication::where('origin','scheduled')->firstOrFail();
+        $this->assertSame('story',$row->destination);$this->assertSame('published',$row->status);
+        Http::assertSentCount(2);
     }
 
     private function live(array $body = ['id' => '98765', 'post_id' => '123456_98765'], int $status = 200): void
@@ -1281,6 +1368,120 @@ class FacebookPublicationsTest extends TestCase
         $this->assertSame(13,$published->reviewWaitMinutes());
         $data['slots'][1]['product_ids'][]=$this->product()->id;
         $this->postJson(route('facebook.save'),$data)->assertStatus(422);
+    }
+
+    private function automaticReel(): array
+    {
+        Carbon::setTestNow(Carbon::parse('2026-12-01 15:50:00','UTC'));
+        for($i=0;$i<3;$i++) $p=$this->product(['descripcion'=>'Pieza reel '.$i]);
+        $this->firstPublished($p); config(['facebook_publications.allow_live'=>true]);
+        FacebookPublicationSetting::find(1)->update(['enabled'=>true]);
+        $slot=FacebookPublicationSlot::find(1);$slot->update(['rule'=>'newest']);
+        $plan=app(\App\Services\FacebookEditorialCalendar::class)->create($slot,Carbon::parse('2026-12-01','America/Mexico_City'));
+        $this->post(route('facebook.calendar.videos',$plan->id),['automatic_videos'=>1,'video_count'=>3])->assertSessionHasNoErrors();
+        $plan->update(['enabled'=>true]);
+        $scheduler=app(\App\Services\FacebookReelScheduler::class);
+        $this->assertSame(1,$scheduler->prepare()); $this->assertSame(0,$scheduler->prepare());
+        $v=\App\FacebookVideo::firstOrFail();mkdir($v->directoryPath(),0777,true);
+        file_put_contents($v->directoryPath().'/video.mp4','simulated-mp4');
+        $v->update(['status'=>'ready','file_hash'=>hash_file('sha256',$v->directoryPath().'/video.mp4')]);
+        return [$scheduler,$v,$plan];
+    }
+
+    public function test_automatic_reel_waits_for_time_uploads_once_and_confirms_publication_by_get()
+    {
+        list($scheduler,$video,$plan)=$this->automaticReel();
+        $this->assertSame(0,$scheduler->dispatch());Http::assertNothingSent();
+        $this->get(route('facebook.calendar'))->assertOk()->assertSee('Reel automático');
+        Carbon::setTestNow(Carbon::parse('2026-12-01 16:00:00','UTC'));
+        $this->assertSame(0,app(FacebookPublisher::class)->dispatch());
+        Http::swap(new \Illuminate\Http\Client\Factory);
+        Http::fake(function($r) {
+            if(strpos($r->url(),'rupload.facebook.com')!==false) return Http::response(['success'=>true]);
+            if($r->method()==='GET') return Http::response(['status'=>['video_status'=>'ready','publishing_phase'=>['status'=>'completed','publish_status'=>'published']]]);
+            return Http::response(($r['upload_phase'] ?? '')==='start'?['video_id'=>'888999','upload_url'=>'https://untrusted.invalid/']:['success'=>true]);
+        });
+        $this->assertSame(1,$scheduler->dispatch()); $this->assertSame(0,$scheduler->dispatch());
+        $row=$video->publication->fresh();$this->assertSame('uncertain',$row->status);$this->assertSame('888999',$row->facebook_id);
+        Http::assertSentCount(3);
+        Http::assertSent(function($r) {return $r->url()==='https://rupload.facebook.com/video-upload/v27.0/888999' && $r->hasHeader('Authorization','OAuth test-secret-do-not-persist') && $r->hasHeader('file_size','13');});
+        $scheduler->reconcile();$this->assertSame('published',$row->fresh()->status); Http::assertSentCount(4);
+        $scheduler->reconcile();$this->assertSame(0,$scheduler->dispatch());Http::assertSentCount(4);
+        $this->assertNotNull($plan->days()->whereDate('date','2026-12-01')->first()->completed_at);
+        $this->assertStringNotContainsString('test-secret',$row->fresh()->toJson());
+    }
+
+    public function test_automatic_reel_uncertain_finish_is_never_retried_and_can_be_reviewed_by_reads()
+    {
+        list($scheduler,$video)=$this->automaticReel();
+        Carbon::setTestNow(Carbon::parse('2026-12-01 16:00:00','UTC'));
+        Http::swap(new \Illuminate\Http\Client\Factory);
+        Http::fake(function($r) {
+            if(strpos($r->url(),'rupload.facebook.com')!==false) return Http::response(['success'=>true]);
+            if($r->method()==='GET') return Http::response(['status'=>['video_status'=>'ready','publishing_phase'=>['status'=>'not_started']]]);
+            if(($r['upload_phase'] ?? '')==='finish') throw new \Illuminate\Http\Client\ConnectionException('Do not persist this secret');
+            return Http::response(['video_id'=>'888999']);
+        });
+        $this->assertSame(1,$scheduler->dispatch()); $scheduler->reconcile();
+        $this->assertSame('uncertain',$video->publication->fresh()->status);
+        $this->assertSame(0,$scheduler->dispatch());
+        Http::assertSent(function($r){return $r->method()==='GET';});
+        $this->assertStringNotContainsString('secret',$video->publication->fresh()->reason);
+    }
+
+    public function test_automatic_reel_rechecks_stock_pauses_and_permissions_and_simulation_never_contacts_meta()
+    {
+        list($scheduler,$video,$plan)=$this->automaticReel();
+        Carbon::setTestNow(Carbon::parse('2026-12-01 16:00:00','UTC'));
+        Producto::whereKey($video->pieces[0]['id'])->update(['existencia'=>0]);
+        $this->assertSame(0,$scheduler->dispatch());$this->assertSame('skipped',$video->publication->fresh()->status);
+        $other=User::create(['name'=>'Sin permiso','email'=>'reel-no@test.local','password'=>'test']);
+        $this->actingAs($other)->postJson(route('facebook.calendar.videos',$plan->id),['automatic_videos'=>1,'video_count'=>3])->assertStatus(403);
+        $this->actingAs($this->admin);
+        Carbon::setTestNow(Carbon::parse('2026-12-08 15:50:00','UTC'));
+        Producto::whereKey($video->pieces[0]['id'])->update(['existencia'=>2]);
+        $this->assertSame(1,$scheduler->prepare());
+        $v=\App\FacebookVideo::latest('id')->first();mkdir($v->directoryPath(),0777,true);file_put_contents($v->directoryPath().'/video.mp4','simulated-mp4');
+        $v->update(['status'=>'ready','file_hash'=>hash_file('sha256',$v->directoryPath().'/video.mp4')]);
+        Carbon::setTestNow(Carbon::parse('2026-12-08 16:00:00','UTC'));
+        $this->assertSame(1,$scheduler->dispatch(true));$this->assertSame('simulated',$v->publication->fresh()->status);
+        $this->assertSame(0,$scheduler->dispatch(true));Http::assertNothingSent();
+    }
+
+    public function test_video_creation_is_private_background_only_and_requires_available_pieces()
+    {
+        $ids=[]; for($i=0;$i<3;$i++) $ids[]=$this->product(['descripcion'=>'Video '.$i])->id;
+        $slot=FacebookPublicationSlot::first(); $slot->update(['rule'=>'manual','product_ids'=>$ids,'category_ids'=>[],'material_ids'=>[]]);
+        $this->post(route('facebook.videos.store'),['slot_id'=>$slot->id,'count'=>3,'show_price'=>1])->assertRedirect();
+        $v=\App\FacebookVideo::firstOrFail();
+        $this->assertSame('pending',$v->status); $this->assertCount(3,$v->pieces); $this->assertSame('',$v->pieces[0]['price']);
+        $this->get(route('facebook.videos.show',$v->id))->assertOk()->assertSee('Video en espera');
+        $this->get(route('facebook.videos.file',$v->id))->assertNotFound();
+        $this->postJson(route('facebook.videos.store'),['slot_id'=>$slot->id,'count'=>3,'show_price'=>0])->assertStatus(422);
+        $v->update(['status'=>'failed']); Producto::whereKey($ids[0])->update(['existencia'=>0]);
+        $this->postJson(route('facebook.videos.store'),['slot_id'=>$slot->id,'count'=>3,'show_price'=>0])->assertStatus(422);
+        $other=User::create(['name'=>'Otro','email'=>'video@test.local','password'=>'test','role_id'=>$this->admin->role_id]);
+        // An administrator also cannot download another user's private draft.
+        $other->role_id=Role::where('slug','admin')->first()->id; $other->save();
+        $this->actingAs($other)->get(route('facebook.videos.show',$v->id))->assertNotFound();
+        Http::assertNothingSent();
+    }
+
+    public function test_video_renderer_rechecks_stock_and_command_does_not_repeat_completed_work()
+    {
+        $p=$this->product(); $photo=app(FacebookCatalog::class)->photo($p);
+        $v=\App\FacebookVideo::create(['user_id'=>$this->admin->id,'directory'=>(string)\Illuminate\Support\Str::uuid(),'brand'=>'Prueba',
+            'pieces'=>[['id'=>$p->id,'photo'=>$photo['name'],'hash'=>$photo['hash']]],'status'=>'pending']);
+        $renderer=app(\App\Services\FacebookVideoRenderer::class);
+        $this->assertCount(1,$renderer->sources($v));
+        Producto::whereKey($p->id)->update(['existencia'=>0]);
+        try { $renderer->sources($v); $this->fail('Debe rechazar una pieza agotada'); } catch(\RuntimeException $e) { $this->assertStringContainsString('disponible',$e->getMessage()); }
+        $mock=\Mockery::mock(\App\Services\FacebookVideoRenderer::class); $mock->shouldReceive('render')->once()->andReturnNull();
+        $this->app->instance(\App\Services\FacebookVideoRenderer::class,$mock);
+        $this->artisan('facebook:videos',['--id'=>$v->id])->assertExitCode(0);
+        $this->assertSame('ready',$v->fresh()->status);
+        $this->artisan('facebook:videos',['--id'=>$v->id])->assertExitCode(0);
+        Http::assertNothingSent();
     }
 
     public function test_history_paginates_on_server_and_returns_only_history_for_ajax()

@@ -37,6 +37,17 @@ Auth::routes([
                 Route::get('/catalogo/descargar', 'CatalogoController@descargarPdf')->name('catalogo.descargar');
                 Route::get('/catalogo/opciones-pdf', 'CatalogoController@opcionesPdf')->name('catalogo.opciones-pdf');
                 Route::get('/facebook/publicaciones', 'FacebookPublicationController@index')->name('facebook.index');
+                Route::get('/facebook/publicaciones/videos', 'FacebookVideoController@index')->name('facebook.videos');
+                Route::post('/facebook/publicaciones/videos', 'FacebookVideoController@store')->name('facebook.videos.store');
+                Route::get('/facebook/publicaciones/videos/{id}', 'FacebookVideoController@show')->name('facebook.videos.show');
+                Route::get('/facebook/publicaciones/videos/{id}/estado', 'FacebookVideoController@status')->name('facebook.videos.status');
+                Route::get('/facebook/publicaciones/videos/{id}/archivo', 'FacebookVideoController@file')->name('facebook.videos.file');
+                Route::get('/facebook/publicaciones/calendario', 'FacebookEditorialController@index')->name('facebook.calendar');
+                Route::post('/facebook/publicaciones/calendario', 'FacebookEditorialController@store')->name('facebook.calendar.store');
+                Route::post('/facebook/publicaciones/calendario/{id}/estado', 'FacebookEditorialController@state')->name('facebook.calendar.state');
+                Route::post('/facebook/publicaciones/calendario/{id}/videos', 'FacebookEditorialController@videos')->name('facebook.calendar.videos');
+                Route::post('/facebook/publicaciones/calendario/dias/{id}', 'FacebookEditorialController@updateDay')->name('facebook.calendar.day');
+                Route::post('/facebook/publicaciones/calendario/dias/{id}/preview', 'FacebookEditorialController@preview')->name('facebook.calendar.preview');
                 Route::get('/facebook/publicaciones/historial', 'FacebookPublicationController@history')->name('facebook.history');
                 Route::get('/facebook/publicaciones/plantillas', 'FacebookMessageTemplateController@index')->name('facebook.templates.index');
                 Route::get('/facebook/publicaciones/plantillas/crear', 'FacebookMessageTemplateController@create')->name('facebook.templates.create');

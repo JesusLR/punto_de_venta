@@ -1,4 +1,4 @@
-<div class="fb-slot-field">
+<div class="fb-slot-field fb-slot-destination">
     <label for="fb-destination-{{ $slot->id }}">Dónde publicar</label>
     <select class="form-control" name="slots[{{ $slot->id }}][destination]" id="fb-destination-{{ $slot->id }}">
         @foreach(['feed'=>'Publicación','story'=>'Historias','both'=>'Publicación e historias'] as $value=>$label)

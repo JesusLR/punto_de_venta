@@ -33,6 +33,7 @@ class FacebookPublisher
         return DB::transaction(function () use ($attributes,$snapshot,$slot,$settings) {
             $destination=$slot->destination ?: 'feed';
             $attributes += ['requested_destination'=>$destination,'requested_story_count'=>$slot->story_count ?: 3,
+                'editorial_day_id'=>$slot->editorial_day_id,
                 'selection_ids'=>$slot->rule === 'manual' ? $slot->productIds() : null];
             if (!$snapshot || $destination === 'feed') return $this->createPublication($attributes+['destination'=>$destination === 'story' ? 'story' : 'feed'],$snapshot);
             $root=null; $rows=[];
@@ -47,7 +48,7 @@ class FacebookPublisher
                     $product=Producto::with(['imagenesAdicionales','Materiales','Categorias'])->findOrFail($item['product_id']);
                     $photo=$this->catalog->photo($product);
                     if (!$photo) throw new \RuntimeException('Photo unavailable');
-                    $row->update(app(FacebookStoryImage::class)->create($photo['path'],$item['product_name'],$this->catalog->priceText($product,$settings),(string)optional($product->Materiales)->cNombreMaterial));
+                    $row->update(app(FacebookStoryImage::class)->create($photo['path'],$item['product_name'],$this->catalog->priceText($product,$settings),(string)optional($product->Materiales)->cNombreMaterial,(string)$product->codigo_barras));
                 } catch (\Throwable $e) {
                     foreach ($rows as $prepared) $prepared->update(['status'=>'skipped','reason'=>'No se pudo preparar la imagen vertical. Revisa PHP GD, permisos de storage y tamaño de la foto (máximo 16 megapíxeles).']);
                     return $root->fresh();
@@ -87,7 +88,10 @@ class FacebookPublisher
                 $settings = FacebookPublicationSetting::whereKey(1)->lockForUpdate()->firstOrFail();
                 if (!$settings->enabled) return null;
                 $current = FacebookPublicationSlot::find($slot->id);
+                if ($current) $current=app(FacebookEditorialCalendar::class)->scheduledSlot($current,$local);
                 if (!$current || !$current->enabled || $current->time !== $local->format('H:i')) return null;
+                // Reels are prepared ahead of time and dispatched by facebook:reels.
+                if ($current->destination === 'reel') return null;
                 // A new time is a new occurrence; repeated cron ticks at that time stay idempotent.
                 $dailyKey = 'scheduled:'.$current->id.':'.$local->format('Y-m-d');
                 $key = $dailyKey.':'.$current->time;
@@ -207,6 +211,12 @@ class FacebookPublisher
     {
         $settings = FacebookPublicationSetting::findOrFail(1);
         $slot = FacebookPublicationSlot::find($row->slot_id);
+        if ($slot && $row->editorial_day_id) {
+            $day=\App\FacebookEditorialDay::with('plan')->find($row->editorial_day_id);
+            if(!$day || !$day->plan || (int)$day->plan->slot_id!==(int)$slot->id || $day->mode!=='auto'
+                || ($row->origin==='scheduled' && !$day->plan->enabled)) return false;
+            $slot=app(FacebookEditorialCalendar::class)->apply($slot,$day);
+        }
         if (!$slot || ($row->origin === 'scheduled' && (!$settings->enabled || !$slot->enabled))) return false;
         if ($row->requested_destination && ($slot->destination ?: 'feed') !== $row->requested_destination) return false;
         if ($row->requested_destination && $row->requested_destination !== 'feed' && (int)($slot->story_count ?: 3) !== (int)$row->requested_story_count) return false;

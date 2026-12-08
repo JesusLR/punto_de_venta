@@ -19,7 +19,7 @@ class FacebookStoryImage
         return is_readable($path) && $row->story_asset_hash && hash_equals($row->story_asset_hash,hash_file('sha256',$path)) ? $path : null;
     }
 
-    public function create(string $source, string $name, string $price, string $material = ''): array
+    public function create(string $source, string $name, string $price, string $material = '', string $reference = ''): array
     {
         if (!$this->available()) throw new \RuntimeException('Story renderer unavailable');
         $info=@getimagesize($source);
@@ -71,6 +71,7 @@ class FacebookStoryImage
             $scale=min(884/$info[0],810/$info[1]);
             $w=(int)round($info[0]*$scale); $h=(int)round($info[1]*$scale);
             imagecopyresampled($canvas,$photo,(int)((1080-$w)/2),450+(int)((878-$h)/2),0,0,$w,$h,$info[0],$info[1]);
+            if(trim($reference)!=='') $this->text($canvas,'REF. '.trim($reference),1372,12,$gold,$font,1);
             $this->text($canvas,$name,1410,29,$ink,$serif,3);
             if (trim($material) !== '') $this->text($canvas,'Material: '.trim($material),1538,17,$gold,$font,1);
             if ($price !== '') {

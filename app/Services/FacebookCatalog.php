@@ -63,9 +63,12 @@ class FacebookCatalog
             'tienda' => config('app.name'),
         ];
         $caption = $this->render($settings->template, $values);
+        $reference=trim((string)$product->codigo_barras);
+        if ($reference !== '' && strpos($settings->template,'{codigo}')===false) $caption.="\nReferencia: ".$reference;
+        $caption.="\n\n".app(FacebookConsultation::class)->invitation($reference ?: null);
         if (!$caption || mb_strlen($caption) > 6000) return null;
         return [
-            'product_id' => $product->id, 'product_name' => mb_substr($product->descripcion, 0, 255),
+            'product_id' => $product->id, 'product_name' => mb_substr($product->descripcion, 0, 255), 'reference'=>$reference,
             'caption' => $caption, 'photo' => $photo['name'],
             'page_id' => (string) config('facebook_publications.page_id'),
             'fingerprint' => hash('sha256', json_encode([$product->id, $caption, $photo['hash'], $photo['name'], config('facebook_publications.page_id'), config('facebook_publications.version')])),
@@ -249,8 +252,14 @@ class FacebookCatalog
         if ($general) $caption = $this->render($settings->post_template, [
             'tienda' => config('app.name'), 'catalogo' => url('/api/catalogoProductos'), 'cantidad' => (string) count($items),
         ]);
+        if ($general) {
+            $references=array_values(array_unique(array_filter(array_column($items,'reference'),function($value) {return $value!=='';})));
+            if($references) $caption.="\n\nReferencias de esta selección: ".implode(', ',$references).'.';
+            $caption.="\n\n".app(FacebookConsultation::class)->invitation();
+        }
         if (mb_strlen($caption) > 6000) return null;
         $snapshot = $items[0]; // Preserve the original fields for old history and single-photo publications.
+        unset($snapshot['reference']);
         $snapshot['caption'] = $caption;
         $snapshot['fingerprint'] = count($items) === 1 ? $items[0]['fingerprint'] : hash('sha256', json_encode(array_column($items, 'fingerprint')));
         if ($general) $snapshot['fingerprint'] = hash('sha256', json_encode([$snapshot['fingerprint'], $caption]));

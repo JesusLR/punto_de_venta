@@ -1,0 +1,53 @@
+<?php
+namespace App\Http\Controllers;
+use App\{FacebookVideo,FacebookPublicationSlot,FacebookPublicationSetting,HomepageSetting,Producto};
+use App\Services\{FacebookCatalog,FacebookStoryImage};
+use Illuminate\Http\Request;
+use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
+class FacebookVideoController extends Controller
+{
+    public function __construct() { $this->middleware(['auth','permission:manage_facebook']); }
+    public function index(Request $request) {
+        return view('facebook.videos',['slots'=>FacebookPublicationSlot::orderBy('id')->get(),
+            'videos'=>FacebookVideo::where('user_id',$request->user()->id)->orderBy('id','desc')->paginate(10),
+            'settings'=>FacebookPublicationSetting::findOrFail(1),'selectedSlot'=>(int)$request->query('slot_id',0)]);
+    }
+    public function store(Request $request,FacebookCatalog $catalog) {
+        $data=$request->validate(['slot_id'=>'required|integer|exists:facebook_publication_slots,id','count'=>'required|integer|min:3|max:6']);
+        if(!app(FacebookStoryImage::class)->available()) throw ValidationException::withMessages(['count'=>'Se requiere GD con soporte de fuentes para generar videos.']);
+        if(FacebookVideo::where('user_id',$request->user()->id)->whereIn('status',['pending','rendering'])->exists())
+            throw ValidationException::withMessages(['count'=>'Espera a que termine tu video pendiente antes de generar otro.']);
+        $slot=FacebookPublicationSlot::findOrFail($data['slot_id']);
+        $slot->product_count=$data['count'];
+        if($slot->rule==='manual') $slot->product_ids=array_slice($slot->productIds(),0,(int)$data['count']);
+        $settings=FacebookPublicationSetting::findOrFail(1); $settings->show_price=false;
+        $selected=$catalog->select($slot,$settings);
+        $items=array_slice($selected['items'] ?? [],0,(int)$data['count']);
+        if(count($items)<(int)$data['count']) throw ValidationException::withMessages(['count'=>'No hay suficientes piezas con existencias y foto válida para esa selección. Ajusta el horario o la cantidad.']);
+        $pieces=[];
+        foreach($items as $item) {
+            $p=Producto::with(['Categorias','Materiales','imagenesAdicionales'])->findOrFail($item['product_id']);
+            $photo=$catalog->photo($p);
+            if(!$photo || !$p->lActivo || $p->existencia<=0) throw ValidationException::withMessages(['count'=>'Cambió la disponibilidad de una pieza. Inténtalo nuevamente.']);
+            $pieces[]=['id'=>$p->id,'name'=>$p->descripcion,'code'=>(string)$p->codigo_barras,'material'=>(string)optional($p->Materiales)->cNombreMaterial,
+                'price'=>'','photo'=>$photo['name'],'hash'=>$photo['hash']];
+        }
+        $video=FacebookVideo::create(['user_id'=>$request->user()->id,'status'=>'pending','directory'=>(string)Str::uuid(),
+            'pieces'=>$pieces,'brand'=>mb_substr(config('app.name'),0,100),'phone'=>mb_substr((string)HomepageSetting::getValue('contact_phone',''),0,40)]);
+        return redirect()->route('facebook.videos.show',$video->id);
+    }
+    private function owned(int $id,Request $request): FacebookVideo {
+        return FacebookVideo::where('user_id',$request->user()->id)->findOrFail($id);
+    }
+    public function show(int $id,Request $request) { return view('facebook.video',['video'=>$this->owned($id,$request)]); }
+    public function status(int $id,Request $request) {
+        $v=$this->owned($id,$request); return response()->json(['status'=>$v->status,'error'=>$v->error])->header('Cache-Control','private, no-store');
+    }
+    public function file(int $id,Request $request) {
+        $v=$this->owned($id,$request); abort_unless($v->status==='ready',404);
+        $poster=$request->boolean('poster'); $path=$v->directoryPath().($poster?'/poster.jpg':'/video.mp4'); abort_unless(is_file($path),404);
+        if(!$poster && $request->boolean('download')) return response()->download($path,'catalogo-video-'.$v->id.'.mp4',['Cache-Control'=>'private, no-store']);
+        return response()->file($path,['Content-Type'=>$poster?'image/jpeg':'video/mp4','Cache-Control'=>'private, no-store']);
+    }
+}
