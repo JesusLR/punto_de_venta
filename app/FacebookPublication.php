@@ -6,7 +6,7 @@ use Illuminate\Database\Eloquent\Model;
 class FacebookPublication extends Model
 {
     protected $guarded = [];
-    protected $casts = ['attempted_at' => 'datetime', 'published_at' => 'datetime', 'expires_at' => 'datetime', 'user_id' => 'integer', 'selection_ids'=>'array', 'parent_publication_id'=>'integer'];
+    protected $casts = ['attempted_at' => 'datetime', 'published_at' => 'datetime', 'expires_at' => 'datetime', 'user_id' => 'integer', 'selection_ids'=>'array', 'replacement_selection'=>'array', 'parent_publication_id'=>'integer'];
 
     public const LABELS = [
         'preparing' => 'Preparando video',

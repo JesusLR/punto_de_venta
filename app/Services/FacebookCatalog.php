@@ -103,6 +103,7 @@ class FacebookCatalog
             ->select('productos.*')->where('productos.lActivo', 1)->where('productos.existencia', '>', 0);
         if ($slot->categoryIds()) $query->whereIn('productos.id_categoria', $slot->categoryIds());
         if ($slot->materialIds()) $query->whereIn('productos.id_material', $slot->materialIds());
+        if($slot->excluded_product_ids) $query->whereNotIn('productos.id',$slot->excluded_product_ids);
         if ($slot->rule === 'smart') return $this->selectSmart($slot, $settings);
         // Rotate against the last successful publication on an earlier local day.
         $previousIds = $this->previousProductIds($slot);
@@ -185,6 +186,7 @@ class FacebookCatalog
             ->where('productos.lActivo', 1)->where('productos.existencia', '>', 0)->select('productos.*');
         if ($slot->categoryIds()) $products->whereIn('productos.id_categoria', $slot->categoryIds());
         if ($slot->materialIds()) $products->whereIn('productos.id_material', $slot->materialIds());
+        if($slot->excluded_product_ids) $products->whereNotIn('productos.id',$slot->excluded_product_ids);
         $previousIds = $this->previousProductIds($slot);
         if ($previousIds) $products->orderByRaw('CASE WHEN productos.id IN ('.implode(',',array_fill(0,count($previousIds),'?')).') THEN 1 ELSE 0 END',$previousIds);
         $products->orderBy('sales.units','desc')->orderBy('productos.id','desc');

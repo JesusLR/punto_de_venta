@@ -48,6 +48,7 @@ class FacebookReelScheduler
                 if($snapshot && count($snapshot['items'])!==$slot->product_count) {$snapshot=null;$reason='No hay suficientes piezas con existencias y foto válida para generar el reel.';}
                 if(!$snapshot && $due->gt(Carbon::now('America/Mexico_City'))) return false;
                 $items=$snapshot['items'] ?? []; unset($snapshot['items']);
+                if($snapshot) $snapshot['caption']=app(FacebookVideoText::class)->caption($items,$settings->post_template);
                 $row=FacebookPublication::create(array_merge($snapshot ?: [],[
                     'occurrence_key'=>$key,'slot_id'=>$slot->id,'editorial_day_id'=>$day->id,'user_id'=>$day->plan->video_user_id,
                     'origin'=>'scheduled','status'=>$snapshot?'preparing':'skipped','destination'=>'reel','requested_destination'=>'reel',
@@ -58,7 +59,7 @@ class FacebookReelScheduler
                 if(!$snapshot) return true;
                 try {
                     app(FacebookVideoFactory::class)->create($items,$settings,(int)$day->plan->video_user_id,[
-                        'publication_id'=>$row->id,'scheduled_for'=>$due->copy()->setTimezone(config('app.timezone')),'context_hash'=>$this->context($slot,$settings)]);
+                        'publication_id'=>$row->id,'selection_slot_id'=>$slot->id,'scheduled_for'=>$due->copy()->setTimezone(config('app.timezone')),'context_hash'=>$this->context($slot,$settings)]);
                 } catch(\Throwable $e) { $row->update(['status'=>'skipped','reason'=>'Cambió una pieza al preparar el reel. Sin envío ni reintento automático.']); }
                 return true;
             });
@@ -118,12 +119,17 @@ class FacebookReelScheduler
     public function reconcile(): void {
         // GET only: never repeat a start, upload or finish, even after a crash.
         $rows=FacebookPublication::where('destination','reel')->where('status','uncertain')->whereIn('reel_stage',['publishing','processing'])
-            ->whereNotNull('facebook_id')->where('attempted_at','>=',now()->subMinutes(20))->get();
+            ->where('page_id',(string)config('facebook_publications.page_id'))->whereNotNull('facebook_id')
+            ->orderBy('updated_at')->orderBy('id')->limit(20)->get();
         foreach($rows as $row) {
             if($row->page_id!==(string)config('facebook_publications.page_id')) continue;
             $result=app(FacebookReelClient::class)->status($row->facebook_id);
-            if(!$result) continue;
-            if($result['status']==='published') $result['published_at']=now();
+            if(!$result) {
+                // Rotate bounded read-only checks, including records older than twenty minutes.
+                FacebookPublication::whereKey($row->id)->where('status','uncertain')->update(['updated_at'=>now()]);
+                continue;
+            }
+            if($result['status']==='published') $result['published_at']=$result['published_at'] ?? now();
             DB::transaction(function() use($row,$result) {
                 $current=FacebookPublication::whereKey($row->id)->lockForUpdate()->firstOrFail();
                 if($current->status!=='uncertain') return;

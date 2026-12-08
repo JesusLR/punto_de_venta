@@ -1,7 +1,7 @@
 @extends('maestra')
 @section('titulo','Vista previa del video')
 @section('contenido')
-<link rel="stylesheet" href="{{ asset('css/facebook-publications.css') }}">
+<link rel="stylesheet" href="{{ asset('css/facebook-publications.css') }}?v=replacement-1">
 <div class="container-fluid facebook-module fb-studio">
 @include('facebook.feedback')
 @if($errors->any())<div class="alert alert-danger" role="alert">@foreach($errors->all() as $error)<div>{{ $error }}</div>@endforeach</div>@endif
@@ -21,6 +21,15 @@
 </form>
 @endif
 <div class="mt-4"><h3>Piezas incluidas</h3><ul>@foreach($video->pieces as $piece)<li>{{ $piece['name'] }} @if($piece['code']) · Ref. {{ $piece['code'] }} @endif</li>@endforeach</ul></div>
+@if($video->status==='ready')
+<details class="fb-replacement mt-4"><summary>Cambiar imágenes del video</summary><form method="post" action="{{ route('facebook.videos.replace',$video->id) }}" class="mt-3">@csrf
+<label for="video-replacement-slot">Filtros del horario para elegir las alternativas</label><select class="form-control mb-3" name="slot_id" id="video-replacement-slot" required><option value="">Selecciona un horario</option>@foreach($replacementSlots as $sourceSlot)<option value="{{ $sourceSlot->id }}" {{ (int)old('slot_id',$video->selection_slot_id ?: optional($video->publication)->slot_id)===(int)$sourceSlot->id?'selected':'' }}>{{ $sourceSlot->time }} · {{ $sourceSlot->rule }}</option>@endforeach</select>
+<p class="text-muted">Marca una o varias piezas. Se conservarán las demás y se generará otro MP4 con alternativas que cumplan los filtros, sin repetir las piezas de este video.</p>
+<div class="fb-replacement-grid">@foreach($video->pieces as $piece)<label class="fb-replacement-piece"><input type="checkbox" name="product_ids[]" value="{{ $piece['id'] }}"><img src="{{ asset('img/productos/'.rawurlencode($piece['photo'])) }}" alt="{{ $piece['name'] }}" loading="lazy"><span>{{ $piece['name'] }}</span></label>@endforeach</div>
+<p class="small text-muted mt-3">Si el video del calendario todavía no se está enviando, se actualiza su selección pendiente. En los demás casos se crea una copia para revisar y publicar manualmente; el envío original conserva su estado. Se requiere que la generación automática esté activa.</p>
+<button type="submit" class="btn-modern btn-primary-modern"><i class="fas fa-random" aria-hidden="true"></i> Cambiar piezas y regenerar video</button>
+</form></details>
+@endif
 </section></div>
 <script src="{{ asset('js/facebook-video.js') }}?v=manual-publish-1" defer></script>
 @endsection

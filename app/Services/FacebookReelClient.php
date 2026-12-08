@@ -54,8 +54,16 @@ class FacebookReelClient
             if(!$r->successful() || data_get($r->json(),'error')) return null;
             $status=data_get($r->json(),'status'); if(!is_array($status)) return null;
             // A ready video is not evidence of publication. Require the publishing phase.
-            if(($status['publishing_phase']['status'] ?? '')==='completed' && ($status['publishing_phase']['publish_status'] ?? '')==='published')
-                return ['status'=>'published','reason'=>null];
+            if(in_array($status['publishing_phase']['status'] ?? '',['complete','completed'],true) && ($status['publishing_phase']['publish_status'] ?? '')==='published') {
+                $result=['status'=>'published','reason'=>null];
+                $time=$status['publishing_phase']['publish_time'] ?? null;
+                if(is_string($time) && preg_match('/^\d{4}-\d{2}-\d{2}T/',$time)) {
+                    try { $result['published_at']=\Carbon\Carbon::parse($time)->setTimezone(config('app.timezone')); } catch(\Throwable $e) {}
+                } elseif(is_numeric($time) && (int)$time>0) {
+                    $result['published_at']=\Carbon\Carbon::createFromTimestamp((int)$time)->setTimezone(config('app.timezone'));
+                }
+                return $result;
+            }
             if(in_array($status['video_status'] ?? '',['error','expired','upload_failed'],true) || ($status['publishing_phase']['status'] ?? '')==='error')
                 return ['status'=>'uncertain','reason'=>'Meta reportó un problema al procesar el reel. Revisa la página antes de resolver el historial.'];
         } catch(\Throwable $e) { /* Only fixed text is persisted; no tokens or raw response. */ }

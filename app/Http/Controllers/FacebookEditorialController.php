@@ -85,7 +85,7 @@ class FacebookEditorialController extends Controller
             $settings->show_price=false;
             $snapshot=app(\App\Services\FacebookCatalog::class)->select($slot,$settings);
             if(!$snapshot || count($snapshot['items'])!==$slot->product_count) throw ValidationException::withMessages(['preview'=>'No hay suficientes piezas elegibles para generar el video.']);
-            $video=app(\App\Services\FacebookVideoFactory::class)->create($snapshot['items'],$settings,(int)$request->user()->id);
+            $video=app(\App\Services\FacebookVideoFactory::class)->create($snapshot['items'],$settings,(int)$request->user()->id,['selection_slot_id'=>$slot->id]);
             return redirect()->route('facebook.videos.show',$video->id);
         }
         $row=$publisher->preview($calendar->apply($day->plan->slot,$day),(int)$request->user()->id);

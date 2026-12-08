@@ -61,6 +61,8 @@ class FacebookPublicationsTest extends TestCase
         (new \CreateFacebookVideos)->up();
         require_once database_path('migrations/2026_12_07_000003_add_automatic_facebook_reels.php');
         (new \AddAutomaticFacebookReels)->up();
+        require_once database_path('migrations/2026_12_08_000001_add_facebook_selection_replacements.php');
+        (new \AddFacebookSelectionReplacements)->up();
         // Existing tests also cover compatibility with the earlier single-template format.
         FacebookPublicationSetting::find(1)->update(['post_template'=>null]);
         $this->admin = User::create(['name' => 'Admin', 'email' => 'admin@test.local', 'password' => 'test']);
@@ -1448,6 +1450,79 @@ class FacebookPublicationsTest extends TestCase
         Carbon::setTestNow(Carbon::parse('2026-12-08 16:00:00','UTC'));
         $this->assertSame(1,$scheduler->dispatch(true));$this->assertSame('simulated',$v->publication->fresh()->status);
         $this->assertSame(0,$scheduler->dispatch(true));Http::assertNothingSent();
+    }
+
+    public function test_reel_reconciliation_accepts_complete_and_recovers_old_records_without_republishing()
+    {
+        $published=Carbon::parse('2026-11-30T18:25:02+0000');
+        $row=FacebookPublication::create(['occurrence_key'=>'old-complete-reel','origin'=>'manual','destination'=>'reel','status'=>'uncertain',
+            'page_id'=>'123456','facebook_id'=>'1087486337683384','reel_stage'=>'processing','attempted_at'=>now()->subDay()]);
+        Http::swap(new \Illuminate\Http\Client\Factory);
+        Http::fake(function($r) {
+            $this->assertSame('GET',$r->method());
+            return Http::response(['status'=>['video_status'=>'ready','uploading_phase'=>['status'=>'complete'],'processing_phase'=>['status'=>'complete'],
+                'publishing_phase'=>['status'=>'complete','publish_status'=>'published','publish_time'=>'2026-11-30T18:25:02+0000']]]);
+        });
+        $scheduler=app(\App\Services\FacebookReelScheduler::class);$scheduler->reconcile();
+        $this->assertSame('published',$row->fresh()->status);
+        $this->assertSame($published->timestamp,$row->fresh()->published_at->timestamp);
+        $scheduler->reconcile();Http::assertSentCount(1);
+    }
+
+    public function test_replace_preview_keeps_other_pieces_honors_filters_and_applies_next_scheduled_selection()
+    {
+        $ids=[];for($i=0;$i<6;$i++) $ids[]=$this->product(['descripcion'=>'Cambio '.$i,'precio_venta'=>200+$i])->id;
+        $this->product(['existencia'=>0]);$this->product(['id_categoria'=>2]);
+        $slot=FacebookPublicationSlot::find(1);$slot->update(['rule'=>'newest','category_ids'=>[1],'material_ids'=>[1],'product_count'=>3]);
+        $row=$this->preview();$before=array_map('intval',$row->items->pluck('product_id')->all());
+        Carbon::setTestNow(now()->subMinute());
+        $response=$this->post(route('facebook.preview.replace',$row->id),['product_ids'=>[$before[0],$before[2]],'apply_schedule'=>1])->assertRedirect();
+        $new=FacebookPublication::where('origin','manual')->latest('id')->first();$after=array_map('intval',$new->items->pluck('product_id')->all());
+        $this->assertCount(3,$after);$this->assertSame($before[1],$after[1]);$this->assertNotContains($after[0],$before);$this->assertNotContains($after[2],$before);
+        $this->assertCount(1,DB::table('facebook_selection_overrides')->get());
+        $this->get(route('facebook.preview.show',$new->id))->assertOk()->assertSee('Cambiar piezas seleccionadas');
+        Carbon::setTestNow(now()->addMinute());
+        $this->firstPublished(Producto::find($ids[0]));$this->live();FacebookPublicationSetting::find(1)->update(['enabled'=>true]);
+        app(FacebookPublisher::class)->dispatch();
+        $scheduled=FacebookPublication::where('origin','scheduled')->firstOrFail();
+        $this->assertSame($after,array_map('intval',$scheduled->items->pluck('product_id')->all()));
+        $this->assertSame('published',$scheduled->status);
+    }
+
+    public function test_video_caption_pairs_references_with_real_descriptions_and_keeps_whatsapp_contact()
+    {
+        \App\HomepageSetting::setValue('contact_phone','9994459061');
+        $text=app(\App\Services\FacebookVideoText::class)->caption([
+            ['code'=>'DR03','name'=>'BROQUEL DE ORO 10K NÚMERO 3'],['code'=>'BV200','name'=>'CADENA DE PLATA']]);
+        $this->assertStringContainsString('DR03 — BROQUEL DE ORO 10K NÚMERO 3',$text);
+        $this->assertStringContainsString('BV200 — CADENA DE PLATA',$text);
+        $this->assertStringContainsString('https://wa.me/529994459061?text=JOYERIA',$text);
+        $this->assertStringNotContainsString('Precio',$text);
+        $this->assertStringContainsString(config('app.name'),$text);Http::assertNothingSent();
+    }
+
+    public function test_replace_preview_with_insufficient_alternatives_preserves_original()
+    {
+        $p=$this->product();$row=$this->preview();
+        $this->postJson(route('facebook.preview.replace',$row->id),['product_ids'=>[$p->id]])->assertStatus(422);
+        $this->assertTrue($row->fresh()->expires_at->isFuture());$this->assertSame('draft',$row->fresh()->status);
+        $u=User::create(['name'=>'Otro','email'=>'replacement@test.local','password'=>'test','role_id'=>Role::where('slug','admin')->value('id')]);
+        $this->actingAs($u)->postJson(route('facebook.preview.replace',$row->id),['product_ids'=>[$p->id]])->assertStatus(403);
+        Http::assertNothingSent();
+    }
+
+    public function test_replace_video_regenerates_pending_calendar_selection_without_touching_existing_mp4()
+    {
+        list($scheduler,$video)=$this->automaticReel();
+        for($i=0;$i<3;$i++) $this->product(['descripcion'=>'Alternativa '.$i]);
+        $before=array_column($video->pieces,'id');$hash=hash_file('sha256',$video->directoryPath().'/video.mp4');$publication=$video->publication;
+        $this->post(route('facebook.videos.replace',$video->id),['slot_id'=>1,'product_ids'=>[$before[1]]])->assertRedirect();
+        $new=\App\FacebookVideo::latest('id')->firstOrFail();$after=array_column($new->pieces,'id');
+        $this->assertSame('pending',$new->status);$this->assertSame($before[0],$after[0]);$this->assertSame($before[2],$after[2]);$this->assertNotContains($after[1],$before);
+        $this->assertEquals($publication->id,$new->publication_id);$this->assertNull($video->fresh()->publication_id);
+        $this->assertSame($hash,hash_file('sha256',$video->directoryPath().'/video.mp4'));
+        $this->assertSame('',$new->pieces[1]['price']);$this->assertSame('preparing',$publication->fresh()->status);
+        Http::assertNothingSent();
     }
 
     public function test_ready_omitted_video_can_publish_manually_despite_other_uncertain_records()

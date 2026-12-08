@@ -27,6 +27,39 @@ class FacebookPublisher
             'reason' => $snapshot ? null : $this->emptyReason($slot), 'expires_at' => now()->addMinutes(15),
         ] + app(FacebookTemplateRotation::class)->snapshot($settings), $snapshot, $slot, $settings);
     }
+    public function replacePreview(int $id,int $userId,array $replace,bool $schedule=false): FacebookPublication
+    {
+        return DB::transaction(function() use($id,$userId,$replace,$schedule) {
+            FacebookPublicationSetting::whereKey(1)->lockForUpdate()->firstOrFail();
+            $root=FacebookPublication::whereKey($id)->lockForUpdate()->firstOrFail();
+            abort_unless($root->origin==='manual' && $root->user_id===$userId && !$root->parent_publication_id,403);
+            $rows=FacebookPublication::where(function($q)use($id){$q->whereKey($id)->orWhere('parent_publication_id',$id);})->with('items')->lockForUpdate()->get();
+            if($rows->contains(function($r){return $r->status!=='draft' || !$r->expires_at || $r->expires_at->isPast();})) throw ValidationException::withMessages(['replacement'=>'La vista previa venció o ya se utilizó. Genera una nueva antes de cambiar las piezas.']);
+            $slot=FacebookPublicationSlot::findOrFail($root->slot_id);
+            if($root->editorial_day_id) $slot=app(FacebookEditorialCalendar::class)->apply($slot,\App\FacebookEditorialDay::findOrFail($root->editorial_day_id));
+            $ids=$rows->flatMap(function($r){return $r->items->isNotEmpty()?$r->items->pluck('product_id'):[$r->product_id];})->filter()->unique()->values()->all();
+            $settings=app(FacebookTemplateRotation::class)->settings($slot,$root);
+            $replacement=app(FacebookSelectionReplacement::class);
+            $snapshot=$replacement->replace($ids,$replace,$slot,$settings);
+            $newIds=array_map('intval',array_column($snapshot['items'],'product_id'));
+            if($schedule) {
+                $local=Carbon::now('America/Mexico_City');
+                $date=$root->editorial_day_id ? \App\FacebookEditorialDay::findOrFail($root->editorial_day_id)->date->toDateString() : $local->toDateString();
+                $due=Carbon::parse($date.' '.$slot->time,'America/Mexico_City');
+                if(!$root->editorial_day_id && $due->lte($local)) $due->addDay();
+                if($due->lte($local)) throw ValidationException::withMessages(['replacement'=>'El horario de este día ya pasó. Selecciona un día futuro del calendario.']);
+                $effective=app(FacebookEditorialCalendar::class)->scheduledSlot(FacebookPublicationSlot::findOrFail($slot->id),$due);
+                if(!$effective->enabled || $replacement->context($effective)!==$replacement->context($slot)) throw ValidationException::withMessages(['replacement'=>'El próximo envío tiene otra configuración o preparación manual. Abre la vista previa del día correspondiente en el calendario.']);
+                DB::table('facebook_selection_overrides')->updateOrInsert(['occurrence_key'=>'scheduled:'.$slot->id.':'.$due->format('Y-m-d').':'.$slot->time],
+                    ['slot_id'=>$slot->id,'user_id'=>$userId,'product_ids'=>json_encode($newIds),'context_hash'=>$replacement->context($slot),'created_at'=>now(),'updated_at'=>now()]);
+            }
+            $row=$this->createBundle(['occurrence_key'=>'manual:'.Str::uuid(),'slot_id'=>$slot->id,'origin'=>'manual','user_id'=>$userId,
+                'status'=>'draft','expires_at'=>now()->addMinutes(15),'replacement_selection'=>$newIds]+app(FacebookTemplateRotation::class)->snapshot($settings),$snapshot,$slot,$settings);
+            if($row->status!=='draft') throw ValidationException::withMessages(['replacement'=>'No se pudieron preparar las nuevas imágenes. Se conserva la selección anterior.']);
+            foreach($rows as $old) $old->update(['expires_at'=>now()->subSecond()]);
+            return $row;
+        });
+    }
 
     private function createBundle(array $attributes, ?array $snapshot, FacebookPublicationSlot $slot, FacebookPublicationSetting $settings): FacebookPublication
     {
@@ -104,12 +137,19 @@ class FacebookPublisher
                 if (!$this->client->ready()) $reason = 'Envío real deshabilitado o configuración del servidor incompleta.';
                 elseif (!FacebookPublication::hasFirstManual()) $reason = 'Falta la primera publicación manual confirmada para esta página.';
                 $settings = app(FacebookTemplateRotation::class)->settings($current);
-                $snapshot = $reason ? null : $this->catalog->select($current, $settings);
+                $override=DB::table('facebook_selection_overrides')->where('occurrence_key',$key)->first();
+                $snapshot=null;
+                if(!$reason && $override) {
+                    if(!hash_equals($override->context_hash,app(FacebookSelectionReplacement::class)->context($current))) $reason='Cambió la configuración de la selección guardada para este envío.';
+                    else try {$snapshot=app(FacebookSelectionReplacement::class)->snapshot(json_decode($override->product_ids,true),$current,$settings);}
+                    catch(ValidationException $e) {$reason='Una pieza de la selección guardada ya no tiene existencias, foto válida o no coincide con los filtros.';}
+                } elseif(!$reason) $snapshot=$this->catalog->select($current,$settings);
                 $row = $this->createBundle([
                     'occurrence_key' => $key, 'slot_id' => $current->id, 'origin' => 'scheduled',
                     'status' => $snapshot ? 'uncertain' : 'skipped',
                     'reason' => $snapshot ? 'Envío reservado; resultado pendiente. No reintentar.' : ($reason ?: $this->emptyReason($current)),
                     'attempted_at' => $snapshot ? now() : null,
+                    'replacement_selection'=>$override ? json_decode($override->product_ids,true) : null,
                 ] + app(FacebookTemplateRotation::class)->snapshot($settings), $snapshot, $current, $settings);
                 return $snapshot && $row->status === 'uncertain' ? $row->id : null;
             });
@@ -223,6 +263,7 @@ class FacebookPublisher
         $settings = app(FacebookTemplateRotation::class)->settings($slot, $row);
         $entries = $row->items->isNotEmpty() ? $row->items : collect([$row]);
         if ($slot->rule === 'manual' && ($row->selection_ids ?? $entries->pluck('product_id')->map(function ($id) { return (int) $id; })->all()) !== $slot->productIds()) return false;
+        if($row->replacement_selection && $slot->rule==='manual') {$slot=clone $slot;$slot->rule='category';}
         $snapshots = [];
         foreach ($entries as $entry) {
             $product = Producto::with(['imagenesAdicionales', 'Categorias', 'Materiales'])->find($entry->product_id);

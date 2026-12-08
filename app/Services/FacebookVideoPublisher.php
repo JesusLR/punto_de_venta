@@ -27,11 +27,8 @@ class FacebookVideoPublisher
         } catch(\Throwable $e) { return false; }
     }
     public function caption(FacebookVideo $video): string {
-        if($video->publication && trim((string)$video->publication->caption)!=='') return $video->publication->caption;
-        $references=array_filter(array_column($video->pieces,'code'));
-        return '✨ Descubre esta selección de '.config('app.name').'.'
-            .($references?"\n\nReferencias: ".implode(', ',$references).'.':'')
-            ."\n\n".app(FacebookConsultation::class)->invitation();
+        if($video->publication && $video->publication->origin==='manual' && trim((string)$video->publication->caption)!=='') return $video->publication->caption;
+        return app(FacebookVideoText::class)->caption($video->pieces,optional($video->publication)->snapshot_post_template);
     }
     public function queue(int $id,int $userId,string $caption): FacebookPublication {
         return DB::transaction(function() use($id,$userId,$caption) {

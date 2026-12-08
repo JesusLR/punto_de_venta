@@ -38,6 +38,7 @@ class FacebookVideoController extends Controller
                 'price'=>'','photo'=>$photo['name'],'hash'=>$photo['hash']];
         }
         $video=FacebookVideo::create(['user_id'=>$request->user()->id,'status'=>'pending','directory'=>(string)Str::uuid(),
+            'selection_slot_id'=>$slot->id,
             'pieces'=>$pieces,'brand'=>mb_substr(config('app.name'),0,100),'phone'=>mb_substr((string)HomepageSetting::getValue('contact_phone',''),0,40)]);
         return redirect()->route('facebook.videos.show',$video->id);
     }
@@ -47,7 +48,37 @@ class FacebookVideoController extends Controller
     public function show(int $id,Request $request) {
         $video=$this->owned($id,$request);$publisher=app(\App\Services\FacebookVideoPublisher::class);
         return view('facebook.video',['video'=>$video,'canPublishVideo'=>$publisher->canQueue($video),
-            'videoCaption'=>$publisher->caption($video),'liveReady'=>app(\App\Services\FacebookPhotoClient::class)->ready()]);
+            'videoCaption'=>$publisher->caption($video),'liveReady'=>app(\App\Services\FacebookPhotoClient::class)->ready(),
+            'replacementSlots'=>FacebookPublicationSlot::orderBy('id')->get()]);
+    }
+    public function replace(int $id,Request $request,\App\Services\FacebookSelectionReplacement $replacement) {
+        $data=$request->validate(['product_ids'=>'required|array|min:1|max:6','product_ids.*'=>'required|integer|distinct',
+            'slot_id'=>'required|integer|exists:facebook_publication_slots,id']);
+        $new=\Illuminate\Support\Facades\DB::transaction(function() use($id,$request,$data,$replacement) {
+            FacebookPublicationSetting::whereKey(1)->lockForUpdate()->firstOrFail();
+            $video=FacebookVideo::where('user_id',$request->user()->id)->whereKey($id)->lockForUpdate()->firstOrFail();
+            if($video->status!=='ready') throw ValidationException::withMessages(['replacement'=>'Espera a que termine la generación del video.']);
+            $slot=FacebookPublicationSlot::findOrFail($data['slot_id']);$previous=$video->publication;
+            $automatic=$previous && $previous->origin==='scheduled' && $previous->status==='preparing' && (int)$previous->slot_id===(int)$slot->id;
+            if($automatic && $previous->editorial_day_id) $slot=app(\App\Services\FacebookEditorialCalendar::class)->apply($slot,\App\FacebookEditorialDay::findOrFail($previous->editorial_day_id));
+            $settings=app(\App\Services\FacebookTemplateRotation::class)->settings($slot,$automatic?$previous:null);$settings->show_price=false;
+            $snapshot=$replacement->replace(array_column($video->pieces,'id'),$data['product_ids'],$slot,$settings);
+            $attributes=['selection_slot_id'=>$slot->id];
+            if($automatic) {
+                $attributes+=['publication_id'=>$previous->id,'scheduled_for'=>$video->scheduled_for,'context_hash'=>$video->context_hash];
+                $video->update(['publication_id'=>null]);
+            }
+            $new=app(\App\Services\FacebookVideoFactory::class)->create($snapshot['items'],$settings,(int)$request->user()->id,$attributes);
+            if($automatic) {
+                $items=$snapshot['items'];unset($snapshot['items']);
+                $snapshot['caption']=app(\App\Services\FacebookVideoText::class)->caption($items,$settings->post_template);
+                $previous->update($snapshot+['reason'=>'Regenerando el video con las piezas sustituidas.']);
+                $previous->items()->delete();
+                foreach($items as $item) $previous->items()->create(collect($item)->only(['product_id','product_name','caption','photo','fingerprint'])->all());
+            }
+            return $new;
+        });
+        return redirect()->route('facebook.videos.show',$new->id)->with('mensaje','Piezas sustituidas. Se generará una nueva versión del video sin precios.');
     }
     public function publish(int $id,Request $request,\App\Services\FacebookVideoPublisher $publisher) {
         $this->owned($id,$request);

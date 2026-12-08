@@ -43,6 +43,7 @@ Auth::routes([
                 Route::post('/facebook/publicaciones/videos', 'FacebookVideoController@store')->name('facebook.videos.store');
                 Route::get('/facebook/publicaciones/videos/{id}', 'FacebookVideoController@show')->name('facebook.videos.show');
                 Route::post('/facebook/publicaciones/videos/{id}/publicar', 'FacebookVideoController@publish')->name('facebook.videos.publish');
+                Route::post('/facebook/publicaciones/videos/{id}/cambiar-piezas', 'FacebookVideoController@replace')->name('facebook.videos.replace');
                 Route::get('/facebook/publicaciones/videos/{id}/estado', 'FacebookVideoController@status')->name('facebook.videos.status');
                 Route::get('/facebook/publicaciones/videos/{id}/archivo', 'FacebookVideoController@file')->name('facebook.videos.file');
                 Route::get('/facebook/publicaciones/calendario', 'FacebookEditorialController@index')->name('facebook.calendar');
@@ -63,6 +64,7 @@ Auth::routes([
                 Route::post('/facebook/publicaciones', 'FacebookPublicationController@save')->name('facebook.save');
                 Route::post('/facebook/publicaciones/preview', 'FacebookPublicationController@preview')->name('facebook.preview');
                 Route::get('/facebook/publicaciones/preview/{id}', 'FacebookPublicationController@show')->name('facebook.preview.show');
+                Route::post('/facebook/publicaciones/preview/{id}/cambiar-piezas', 'FacebookPublicationController@replace')->name('facebook.preview.replace');
                 Route::get('/facebook/publicaciones/preview/{id}/foto', 'FacebookPublicationController@photo')->name('facebook.preview.photo');
                 Route::post('/facebook/publicaciones/preview/{id}/publicar', 'FacebookPublicationController@publish')->name('facebook.publish');
                 Route::post('/facebook/publicaciones/{id}/revisar', 'FacebookPublicationController@review')->name('facebook.review');

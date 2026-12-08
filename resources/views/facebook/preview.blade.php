@@ -1,12 +1,13 @@
 @extends('maestra')
 @section('titulo', 'Vista previa de Facebook')
 @section('contenido')
-<link rel="stylesheet" href="{{ asset('css/facebook-publications.css') }}?v=stories-1">
+<link rel="stylesheet" href="{{ asset('css/facebook-publications.css') }}?v=replacement-1">
 <div class="container-fluid px-0 px-md-3 fb-studio fb-preview-page">
     <header class="fb-hero"><div><span class="fb-eyebrow">ANTES DE COMPARTIR</span><h1>Vista previa de la publicación</h1><p>Revisa cada detalle de tus piezas y el mensaje que recibirán tus clientes.</p><span class="fb-badge fb-status-{{ $preview->status }}">{{ \App\FacebookPublication::LABELS[$preview->status] }}</span></div><div class="fb-hero-mark" aria-hidden="true"><i class="far fa-eye"></i></div></header>
     <nav class="fb-section-nav" aria-label="Navegación de la vista previa"><a href="{{ route('facebook.index') }}"><i class="fas fa-arrow-left" aria-hidden="true"></i>Volver a publicaciones</a><span class="fb-preview-nav-note"><i class="fas fa-lock" aria-hidden="true"></i>Revisar esta pantalla no publica nada</span></nav>
     @include('facebook.feedback', ['feedbackIcon'=>['published'=>'success','simulated'=>'success','failed'=>'error','uncertain'=>'warning','skipped'=>'info'][$preview->status] ?? 'info'])
     @if($errors->any())<div class="alert alert-danger">@foreach($errors->all() as $error)<div>{{ $error }}</div>@endforeach</div>@endif
+    @include('facebook.replacement-picker')
     @include('facebook.story-preview')
     @if($preview->editorial_day_id)
     @php($editorialDay=\App\FacebookEditorialDay::find($preview->editorial_day_id))

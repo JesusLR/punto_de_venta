@@ -167,6 +167,12 @@ class FacebookPublicationController extends Controller
         }
         return response()->json(['products' => $results]);
     }
+    public function replace(int $id,Request $request,FacebookPublisher $publisher) {
+        $data=$request->validate(['product_ids'=>'required|array|min:1|max:20','product_ids.*'=>'required|integer|distinct','apply_schedule'=>'nullable|boolean']);
+        if(!empty($data['apply_schedule'])) abort_unless($request->user()->hasPermission('publish_facebook'),403);
+        $row=$publisher->replacePreview($id,(int)$request->user()->id,$data['product_ids'],!empty($data['apply_schedule']));
+        return redirect()->route('facebook.preview.show',$row->id)->with('mensaje',!empty($data['apply_schedule'])?'Piezas sustituidas. La selección también se usará en el próximo envío de ese horario.':'Piezas sustituidas. Revisa la nueva vista previa antes de publicar.');
+    }
 
     private function ownedPreview(int $id, Request $request): FacebookPublication
     {
