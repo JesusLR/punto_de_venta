@@ -63,6 +63,8 @@ class FacebookPublicationsTest extends TestCase
         (new \AddAutomaticFacebookReels)->up();
         require_once database_path('migrations/2026_12_08_000001_add_facebook_selection_replacements.php');
         (new \AddFacebookSelectionReplacements)->up();
+        require_once database_path('migrations/2026_12_08_000002_track_facebook_replacement_history.php');
+        (new \TrackFacebookReplacementHistory)->up();
         // Existing tests also cover compatibility with the earlier single-template format.
         FacebookPublicationSetting::find(1)->update(['post_template'=>null]);
         $this->admin = User::create(['name' => 'Admin', 'email' => 'admin@test.local', 'password' => 'test']);
@@ -1499,6 +1501,37 @@ class FacebookPublicationsTest extends TestCase
         $this->assertStringContainsString('https://wa.me/529994459061?text=JOYERIA',$text);
         $this->assertStringNotContainsString('Precio',$text);
         $this->assertStringContainsString(config('app.name'),$text);Http::assertNothingSent();
+    }
+
+    public function test_repeated_piece_replacement_never_reintroduces_previous_choices_and_preserves_selection_when_exhausted()
+    {
+        for($i=0;$i<5;$i++) $this->product(['descripcion'=>'Rotación '.$i]);
+        FacebookPublicationSlot::find(1)->update(['rule'=>'newest','product_count'=>2]);
+        $row=$this->preview();$first=array_map('intval',$row->items->pluck('product_id')->all());
+        $this->post(route('facebook.preview.replace',$row->id),['product_ids'=>$first])->assertRedirect();
+        $second=FacebookPublication::latest('id')->first();$secondIds=array_map('intval',$second->items->pluck('product_id')->all());
+        $this->assertEmpty(array_intersect($first,$secondIds));
+        $this->postJson(route('facebook.preview.replace',$second->id),['product_ids'=>$secondIds])->assertStatus(422);
+        $this->assertTrue($second->fresh()->expires_at->isFuture());
+        $this->post(route('facebook.preview.replace',$second->id),['product_ids'=>[$secondIds[0]]])->assertRedirect();
+        $third=FacebookPublication::latest('id')->first();$thirdIds=array_map('intval',$third->items->pluck('product_id')->all());
+        $this->assertSame($secondIds[1],$thirdIds[1]);$this->assertNotContains($thirdIds[0],array_merge($first,$secondIds));
+        $this->postJson(route('facebook.preview.replace',$third->id),['product_ids'=>[$thirdIds[0]]])->assertStatus(422);
+        $this->assertTrue($third->fresh()->expires_at->isFuture());Http::assertNothingSent();
+    }
+
+    public function test_video_replacement_history_is_shared_when_returning_to_an_older_version()
+    {
+        list($scheduler,$video)=$this->automaticReel();
+        for($i=0;$i<3;$i++) $this->product(['descripcion'=>'Nueva '.$i]);
+        $original=array_column($video->pieces,'id');
+        $this->post(route('facebook.videos.replace',$video->id),['slot_id'=>1,'product_ids'=>[$original[1]]])->assertRedirect();
+        $first=\App\FacebookVideo::latest('id')->first();$firstNew=$first->pieces[1]['id'];
+        $this->post(route('facebook.videos.replace',$video->id),['slot_id'=>1,'product_ids'=>[$original[1]]])->assertRedirect();
+        $second=\App\FacebookVideo::latest('id')->first();
+        $this->assertNotEquals($firstNew,$second->pieces[1]['id']);$this->assertNotContains($second->pieces[1]['id'],$original);
+        $this->assertSame($first->replacement_group,$second->replacement_group);$this->assertSame($video->fresh()->replacement_group,$second->replacement_group);
+        Http::assertNothingSent();
     }
 
     public function test_replace_preview_with_insufficient_alternatives_preserves_original()

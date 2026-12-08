@@ -62,13 +62,15 @@ class FacebookVideoController extends Controller
             $automatic=$previous && $previous->origin==='scheduled' && $previous->status==='preparing' && (int)$previous->slot_id===(int)$slot->id;
             if($automatic && $previous->editorial_day_id) $slot=app(\App\Services\FacebookEditorialCalendar::class)->apply($slot,\App\FacebookEditorialDay::findOrFail($previous->editorial_day_id));
             $settings=app(\App\Services\FacebookTemplateRotation::class)->settings($slot,$automatic?$previous:null);$settings->show_price=false;
-            $snapshot=$replacement->replace(array_column($video->pieces,'id'),$data['product_ids'],$slot,$settings);
-            $attributes=['selection_slot_id'=>$slot->id];
+            $history=$replacement->history($video,array_column($video->pieces,'id'));
+            $snapshot=$replacement->replace(array_column($video->pieces,'id'),$data['product_ids'],$slot,$settings,$history['seen']);
+            $attributes=['selection_slot_id'=>$slot->id,'replacement_group'=>$history['group']];
             if($automatic) {
                 $attributes+=['publication_id'=>$previous->id,'scheduled_for'=>$video->scheduled_for,'context_hash'=>$video->context_hash];
                 $video->update(['publication_id'=>null]);
             }
             $new=app(\App\Services\FacebookVideoFactory::class)->create($snapshot['items'],$settings,(int)$request->user()->id,$attributes);
+            $replacement->remember($history['group'],array_column($new->pieces,'id'));
             if($automatic) {
                 $items=$snapshot['items'];unset($snapshot['items']);
                 $snapshot['caption']=app(\App\Services\FacebookVideoText::class)->caption($items,$settings->post_template);

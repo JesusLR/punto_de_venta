@@ -40,7 +40,8 @@ class FacebookPublisher
             $ids=$rows->flatMap(function($r){return $r->items->isNotEmpty()?$r->items->pluck('product_id'):[$r->product_id];})->filter()->unique()->values()->all();
             $settings=app(FacebookTemplateRotation::class)->settings($slot,$root);
             $replacement=app(FacebookSelectionReplacement::class);
-            $snapshot=$replacement->replace($ids,$replace,$slot,$settings);
+            $history=$replacement->history($root,$ids);
+            $snapshot=$replacement->replace($ids,$replace,$slot,$settings,$history['seen']);
             $newIds=array_map('intval',array_column($snapshot['items'],'product_id'));
             if($schedule) {
                 $local=Carbon::now('America/Mexico_City');
@@ -54,8 +55,9 @@ class FacebookPublisher
                     ['slot_id'=>$slot->id,'user_id'=>$userId,'product_ids'=>json_encode($newIds),'context_hash'=>$replacement->context($slot),'created_at'=>now(),'updated_at'=>now()]);
             }
             $row=$this->createBundle(['occurrence_key'=>'manual:'.Str::uuid(),'slot_id'=>$slot->id,'origin'=>'manual','user_id'=>$userId,
-                'status'=>'draft','expires_at'=>now()->addMinutes(15),'replacement_selection'=>$newIds]+app(FacebookTemplateRotation::class)->snapshot($settings),$snapshot,$slot,$settings);
+                'status'=>'draft','expires_at'=>now()->addMinutes(15),'replacement_selection'=>$newIds,'replacement_group'=>$history['group']]+app(FacebookTemplateRotation::class)->snapshot($settings),$snapshot,$slot,$settings);
             if($row->status!=='draft') throw ValidationException::withMessages(['replacement'=>'No se pudieron preparar las nuevas imágenes. Se conserva la selección anterior.']);
+            $replacement->remember($history['group'],$newIds);
             foreach($rows as $old) $old->update(['expires_at'=>now()->subSecond()]);
             return $row;
         });
