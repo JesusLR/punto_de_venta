@@ -98,14 +98,9 @@ class FacebookCatalog
         $last = FacebookPublication::leftJoin('facebook_publication_items as fi', 'fi.facebook_publication_id', '=', 'facebook_publications.id')
             ->selectRaw('COALESCE(fi.product_id, facebook_publications.product_id) as product_id, MAX(facebook_publications.published_at) as last_posted')
             ->where('facebook_publications.status', 'published')->groupByRaw('COALESCE(fi.product_id, facebook_publications.product_id)');
-        $reserved = FacebookPublication::leftJoin('facebook_publication_items as ri', 'ri.facebook_publication_id', '=', 'facebook_publications.id')
-            ->where('facebook_publications.status', 'uncertain')
-            ->whereRaw('COALESCE(ri.product_id, facebook_publications.product_id) IS NOT NULL')
-            ->selectRaw('COALESCE(ri.product_id, facebook_publications.product_id)');
         $query = Producto::query()->with(['imagenesAdicionales', 'Categorias', 'Materiales'])
             ->leftJoinSub($last, 'fb_history', function ($join) { $join->on('productos.id', '=', 'fb_history.product_id'); })
-            ->select('productos.*')->where('productos.lActivo', 1)->where('productos.existencia', '>', 0)
-            ->whereNotIn('productos.id', $reserved);
+            ->select('productos.*')->where('productos.lActivo', 1)->where('productos.existencia', '>', 0);
         if ($slot->categoryIds()) $query->whereIn('productos.id_categoria', $slot->categoryIds());
         if ($slot->materialIds()) $query->whereIn('productos.id_material', $slot->materialIds());
         if ($slot->rule === 'smart') return $this->selectSmart($slot, $settings);
@@ -188,10 +183,6 @@ class FacebookCatalog
             ->joinSub($sales, 'sales', function ($join) { $join->on('productos.codigo_barras', '=', 'sales.codigo_barras'); })
             ->whereIn('productos.codigo_barras', $unique)->where('sales.units', '>', 0)
             ->where('productos.lActivo', 1)->where('productos.existencia', '>', 0)->select('productos.*');
-        $reserved = FacebookPublication::leftJoin('facebook_publication_items as reserved_items','reserved_items.facebook_publication_id','=','facebook_publications.id')
-            ->where('facebook_publications.status','uncertain')->selectRaw('COALESCE(reserved_items.product_id,facebook_publications.product_id)')
-            ->whereRaw('COALESCE(reserved_items.product_id,facebook_publications.product_id) IS NOT NULL');
-        $products->whereNotIn('productos.id',$reserved);
         if ($slot->categoryIds()) $products->whereIn('productos.id_categoria', $slot->categoryIds());
         if ($slot->materialIds()) $products->whereIn('productos.id_material', $slot->materialIds());
         $previousIds = $this->previousProductIds($slot);

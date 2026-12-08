@@ -21,6 +21,6 @@
         @include('facebook.preview-actions')
     </div></div>
     @else<div class="alert alert-warning">{{ $preview->reason }}</div>@endif
-    <p class="text-muted small mt-4">Una simulación consume solo los destinos elegidos sin contactar a Meta. Genera otra vista previa para publicar esos destinos. Si el resultado es incierto, revisa la página y resuelve el envío desde el historial antes de continuar.</p>
+    <p class="text-muted small mt-4">Una simulación consume solo los destinos elegidos sin contactar a Meta. Genera otra vista previa para publicar esos destinos. Si un intento queda incierto, puedes revisarlo desde el historial. No bloquea otros envíos.</p>
 </div>
 @endsection

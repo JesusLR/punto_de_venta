@@ -493,20 +493,22 @@ class FacebookPublicationsTest extends TestCase
         $this->assertStringNotContainsString('test-secret',json_encode($result));
     }
 
-    public function test_ambiguous_meta_results_block_further_live_sends_until_review()
+    public function test_ambiguous_results_do_not_block_new_publications_but_same_attempt_cannot_repeat()
     {
         $this->product(); $this->live(['error'=>['message'=>'test-secret-do-not-persist']],503);
         $row = app(FacebookPublisher::class)->publishPreview($this->preview()->id,1,false);
         $this->assertSame('uncertain',$row->status);
         $this->assertStringNotContainsString('test-secret',$row->toJson());
         $next = $this->preview();
-        $this->postJson(route('facebook.publish',$next->id), ['action'=>'live','confirmation'=>'PUBLICAR'])->assertStatus(422);
-        Http::assertSentCount(1);
+        $this->post(route('facebook.publish',$next->id), ['action'=>'live','confirmation'=>'PUBLICAR'])->assertRedirect();
+        $this->assertSame('uncertain',$next->fresh()->status);
+        $this->postJson(route('facebook.publish',$row->id), ['action'=>'live','confirmation'=>'PUBLICAR'])->assertStatus(422);
+        Http::assertSentCount(2);
         $this->postJson(route('facebook.review',$row->id), ['result'=>'not_published','confirmed'=>1])->assertStatus(422);
         Carbon::setTestNow(now()->addMinutes(3));
         $this->post(route('facebook.review',$row->id), ['result'=>'not_published','confirmed'=>1])->assertRedirect();
         $this->assertSame('not_published',$row->fresh()->status);
-        Http::assertSentCount(1);
+        Http::assertSentCount(2);
     }
 
     public function test_connection_exception_remains_uncertain_without_leaking_exception()
@@ -1446,6 +1448,46 @@ class FacebookPublicationsTest extends TestCase
         Carbon::setTestNow(Carbon::parse('2026-12-08 16:00:00','UTC'));
         $this->assertSame(1,$scheduler->dispatch(true));$this->assertSame('simulated',$v->publication->fresh()->status);
         $this->assertSame(0,$scheduler->dispatch(true));Http::assertNothingSent();
+    }
+
+    public function test_ready_omitted_video_can_publish_manually_despite_other_uncertain_records()
+    {
+        list($scheduler,$video)=$this->automaticReel();
+        $original=$video->publication;$original->update(['status'=>'skipped','reason'=>'Omitido por una condición anterior']);
+        FacebookPublication::create(['occurrence_key'=>'unrelated-uncertain','origin'=>'scheduled','status'=>'uncertain','product_id'=>$video->pieces[0]['id']]);
+        $this->get(route('facebook.videos.show',$video->id))->assertOk()->assertSee('Publicar reel ahora');
+        $this->post(route('facebook.videos.publish',$video->id),['caption'=>'Conoce nuestra selección.','confirmation'=>'PUBLICAR'])->assertRedirect();
+        $manual=$video->fresh()->publication;$this->assertSame('manual',$manual->origin);$this->assertSame('preparing',$manual->status);
+        $this->assertSame('skipped',$original->fresh()->status);
+        $this->postJson(route('facebook.videos.publish',$video->id),['caption'=>'Otra copia','confirmation'=>'PUBLICAR'])->assertStatus(422);
+        Http::assertNothingSent();
+        // A manual send remains available while automatic generation is paused.
+        FacebookPublicationSetting::find(1)->update(['enabled'=>false]);
+        Http::swap(new \Illuminate\Http\Client\Factory);
+        Http::fake(function($r) {
+            if($r->method()==='GET') return Http::response(['status'=>['publishing_phase'=>['status'=>'completed','publish_status'=>'published']]]);
+            if(strpos($r->url(),'rupload.facebook.com')!==false) return Http::response(['success'=>true]);
+            return Http::response(($r['upload_phase'] ?? '')==='start'?['video_id'=>'999888']:['success'=>true]);
+        });
+        $this->assertSame(1,$scheduler->dispatch());$scheduler->reconcile();
+        $this->assertSame('published',$manual->fresh()->status);$this->assertSame(0,$scheduler->dispatch());Http::assertSentCount(4);
+        $this->postJson(route('facebook.videos.publish',$video->id),['caption'=>'Otra copia','confirmation'=>'PUBLICAR'])->assertStatus(422);
+        $this->assertSame('uncertain',FacebookPublication::where('occurrence_key','unrelated-uncertain')->first()->status);
+    }
+
+    public function test_manual_video_publish_checks_stock_owner_and_publish_permission()
+    {
+        list($scheduler,$video)=$this->automaticReel();
+        $original=$video->publication;$original->update(['status'=>'skipped']);
+        $u=User::create(['name'=>'Sin acceso','email'=>'manual-video-no@test.local','password'=>'test']);
+        $this->actingAs($u)->postJson(route('facebook.videos.publish',$video->id),['caption'=>'Texto','confirmation'=>'PUBLICAR'])->assertStatus(403);
+        $u->update(['role_id'=>Role::where('slug','admin')->first()->id]);
+        $this->actingAs($u->fresh())->postJson(route('facebook.videos.publish',$video->id),['caption'=>'Texto','confirmation'=>'PUBLICAR'])->assertNotFound();
+        $this->actingAs($this->admin);
+        Producto::whereKey($video->pieces[0]['id'])->update(['existencia'=>0]);
+        $this->postJson(route('facebook.videos.publish',$video->id),['caption'=>'Texto','confirmation'=>'PUBLICAR'])->assertStatus(422);
+        $this->assertEquals($original->id,$video->fresh()->publication_id);
+        Http::assertNothingSent();
     }
 
     public function test_video_creation_is_private_background_only_and_requires_available_pieces()

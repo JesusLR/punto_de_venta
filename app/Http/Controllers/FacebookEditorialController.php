@@ -38,7 +38,7 @@ class FacebookEditorialController extends Controller
             FacebookPublicationSetting::whereKey(1)->lockForUpdate()->firstOrFail();
             $plan=FacebookEditorialPlan::findOrFail($id);
             if($data['enabled']) {
-                if(!$client->ready() || !FacebookPublication::hasFirstManual() || FacebookPublication::where('status','uncertain')->exists()) throw ValidationException::withMessages(['enabled'=>'Configura el envío real, confirma la primera publicación manual y resuelve los envíos inciertos antes de activar.']);
+                if(!$client->ready() || !FacebookPublication::hasFirstManual()) throw ValidationException::withMessages(['enabled'=>'Configura el envío real y confirma la primera publicación manual antes de activar.']);
                 if($plan->end_date->toDateString()<Carbon::now('America/Mexico_City')->toDateString()) throw ValidationException::withMessages(['enabled'=>'Este calendario ya terminó. Crea uno nuevo.']);
                 $overlap=FacebookEditorialPlan::where('id','!=',$id)->where('slot_id',$plan->slot_id)->where('enabled',true)
                     ->whereDate('start_date','<=',$plan->end_date->toDateString())->whereDate('end_date','>=',$plan->start_date->toDateString())->exists();

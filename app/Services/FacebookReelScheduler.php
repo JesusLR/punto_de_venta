@@ -9,7 +9,6 @@ class FacebookReelScheduler
     private function reason(): ?string {
         if(!FacebookPublicationSetting::findOrFail(1)->enabled || !app(FacebookPhotoClient::class)->ready()) return 'Publicación automática pausada o envío real sin configurar.';
         if(!FacebookPublication::hasFirstManual()) return 'Falta la primera publicación manual confirmada para esta página.';
-        if(FacebookPublication::where('status','uncertain')->exists()) return 'Hay un envío incierto pendiente de revisión.';
         return null;
     }
     private function daySlot(FacebookEditorialDay $day) {
@@ -68,12 +67,12 @@ class FacebookReelScheduler
         return $count;
     }
     private function valid(FacebookVideo $video,FacebookPublication $row): bool {
+        if($row->origin==='manual') return app(FacebookVideoPublisher::class)->valid($video,$row);
         try {
             $day=FacebookEditorialDay::with('plan.slot')->find($row->editorial_day_id);
             $slot=$day ? $this->daySlot($day) : null;
             if(!$slot || $row->page_id!==(string)config('facebook_publications.page_id')) return false;
             if(!FacebookPublicationSetting::findOrFail(1)->enabled || !app(FacebookPhotoClient::class)->ready() || !FacebookPublication::hasFirstManual()) return false;
-            if(FacebookPublication::where('status','uncertain')->where('id','!=',$row->id)->exists()) return false;
             if(now()->gt($video->scheduled_for->copy()->addMinutes(15))) return false;
             $settings=app(FacebookTemplateRotation::class)->settings($slot);
             $settings->show_price=false;

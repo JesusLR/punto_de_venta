@@ -42,6 +42,7 @@ Auth::routes([
                 Route::get('/facebook/publicaciones/videos', 'FacebookVideoController@index')->name('facebook.videos');
                 Route::post('/facebook/publicaciones/videos', 'FacebookVideoController@store')->name('facebook.videos.store');
                 Route::get('/facebook/publicaciones/videos/{id}', 'FacebookVideoController@show')->name('facebook.videos.show');
+                Route::post('/facebook/publicaciones/videos/{id}/publicar', 'FacebookVideoController@publish')->name('facebook.videos.publish');
                 Route::get('/facebook/publicaciones/videos/{id}/estado', 'FacebookVideoController@status')->name('facebook.videos.status');
                 Route::get('/facebook/publicaciones/videos/{id}/archivo', 'FacebookVideoController@file')->name('facebook.videos.file');
                 Route::get('/facebook/publicaciones/calendario', 'FacebookEditorialController@index')->name('facebook.calendar');

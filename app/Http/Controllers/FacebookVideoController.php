@@ -7,7 +7,10 @@ use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 class FacebookVideoController extends Controller
 {
-    public function __construct() { $this->middleware(['auth','permission:manage_facebook']); }
+    public function __construct() {
+        $this->middleware(['auth','permission:manage_facebook']);
+        $this->middleware('permission:publish_facebook')->only('publish');
+    }
     public function index(Request $request) {
         return view('facebook.videos',['slots'=>FacebookPublicationSlot::orderBy('id')->get(),
             'videos'=>FacebookVideo::where('user_id',$request->user()->id)->orderBy('id','desc')->paginate(10),
@@ -41,9 +44,19 @@ class FacebookVideoController extends Controller
     private function owned(int $id,Request $request): FacebookVideo {
         return FacebookVideo::where('user_id',$request->user()->id)->findOrFail($id);
     }
-    public function show(int $id,Request $request) { return view('facebook.video',['video'=>$this->owned($id,$request)]); }
+    public function show(int $id,Request $request) {
+        $video=$this->owned($id,$request);$publisher=app(\App\Services\FacebookVideoPublisher::class);
+        return view('facebook.video',['video'=>$video,'canPublishVideo'=>$publisher->canQueue($video),
+            'videoCaption'=>$publisher->caption($video),'liveReady'=>app(\App\Services\FacebookPhotoClient::class)->ready()]);
+    }
+    public function publish(int $id,Request $request,\App\Services\FacebookVideoPublisher $publisher) {
+        $this->owned($id,$request);
+        $data=$request->validate(['caption'=>'required|string|max:6000','confirmation'=>'required|in:PUBLICAR']);
+        $publisher->queue($id,(int)$request->user()->id,$data['caption']);
+        return redirect()->route('facebook.videos.show',$id)->with('mensaje','Video preparado para publicar como reel. El programador lo enviará en su siguiente ejecución.');
+    }
     public function status(int $id,Request $request) {
-        $v=$this->owned($id,$request); return response()->json(['status'=>$v->status,'error'=>$v->error])->header('Cache-Control','private, no-store');
+        $v=$this->owned($id,$request); return response()->json(['status'=>$v->status,'error'=>$v->error,'publication_status'=>optional($v->publication)->status])->header('Cache-Control','private, no-store');
     }
     public function file(int $id,Request $request) {
         $v=$this->owned($id,$request); abort_unless($v->status==='ready',404);

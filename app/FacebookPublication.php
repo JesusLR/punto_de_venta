@@ -25,6 +25,7 @@ class FacebookPublication extends Model
     {
         return $this->hasMany(FacebookPublicationItem::class)->orderBy('id');
     }
+    public function video() { return $this->hasOne(FacebookVideo::class,'publication_id'); }
 
     public function deliveries()
     {

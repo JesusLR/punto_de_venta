@@ -46,7 +46,7 @@ class FacebookPublicationController extends Controller
     {
         $data = $request->validate(['history_page' => 'nullable|integer|min:1', 'history_per_page' => 'nullable|integer|in:10,20,50,100']);
         $size = (int) ($data['history_per_page'] ?? 10);
-        return FacebookPublication::with('items')->where('status', '!=', 'draft')->latest('id')
+        return FacebookPublication::with(['items','video'])->where('status', '!=', 'draft')->latest('id')
             ->paginate($size, ['*'], 'history_page')->withPath(route('facebook.history'))
             ->appends(['history_per_page' => $size])->fragment('fb-history');
     }
@@ -111,9 +111,8 @@ class FacebookPublicationController extends Controller
         DB::transaction(function () use ($data, $client, $request) {
             $settings = FacebookPublicationSetting::whereKey(1)->lockForUpdate()->firstOrFail();
             if ($data['enabled'] && (!$request->user()->hasPermission('publish_facebook') || !$client->ready()
-                || !FacebookPublication::hasFirstManual()
-                || FacebookPublication::where('status', 'uncertain')->exists())) {
-                throw ValidationException::withMessages(['enabled' => 'Para activar: configura el servidor, realiza la primera publicación manual y resuelve los envíos inciertos. Necesitas el permiso de publicar.']);
+                || !FacebookPublication::hasFirstManual())) {
+                throw ValidationException::withMessages(['enabled' => 'Para activar: configura el servidor y realiza la primera publicación manual. Necesitas el permiso de publicar.']);
             }
             $settings->update(collect($data)->except('slots')->all());
             foreach ($data['slots'] as $id => $slot) {

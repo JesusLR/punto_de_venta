@@ -103,7 +103,6 @@ class FacebookPublisher
                 $reason = null;
                 if (!$this->client->ready()) $reason = 'Envío real deshabilitado o configuración del servidor incompleta.';
                 elseif (!FacebookPublication::hasFirstManual()) $reason = 'Falta la primera publicación manual confirmada para esta página.';
-                elseif (FacebookPublication::where('status', 'uncertain')->exists()) $reason = 'Hay un envío incierto pendiente de revisión. No se realizaron envíos nuevos.';
                 $settings = app(FacebookTemplateRotation::class)->settings($current);
                 $snapshot = $reason ? null : $this->catalog->select($current, $settings);
                 $row = $this->createBundle([
@@ -133,8 +132,8 @@ class FacebookPublisher
             if ($rows->contains(function ($entry) { return $entry->status !== 'draft' || !$entry->expires_at || $entry->expires_at->isPast(); })) {
                 throw ValidationException::withMessages(['preview' => 'La vista previa venció o ya se utilizó. Genera otra.']);
             }
-            if (!$simulate && (!$this->client->ready() || FacebookPublication::where('status', 'uncertain')->exists())) {
-                throw ValidationException::withMessages(['preview' => 'El envío real está deshabilitado, incompleto o tiene un resultado incierto pendiente.']);
+            if (!$simulate && !$this->client->ready()) {
+                throw ValidationException::withMessages(['preview' => 'El envío real está deshabilitado o incompleto.']);
             }
             foreach ($rows as $entry) $entry->update(['status' => 'uncertain', 'attempted_at' => now(), 'reason' => 'Envío reservado; resultado pendiente. No reintentar.']);
             return ['root'=>$row->id,'ids'=>$rows->pluck('id')->all()];
