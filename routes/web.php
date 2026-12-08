@@ -23,6 +23,8 @@ Auth::routes([
 ]);
 
         Route::get('/home', 'HomeController@index')->name('home');
+        Route::get('/home/whatsapp-status', 'HomeChannelsController@whatsapp')->name('home.whatsapp-status');
+        Route::get('/home/facebook-status', 'HomeChannelsController@facebook')->name('home.facebook-status');
         Route::get('/inicio', 'HomeController@inicio')->name('inicio');
         Route::get('/portada/imagenes/{archivo}', 'HomepageImageController@show')->where('archivo', '[A-Za-z0-9._-]+')->name('homepage.image');
         // Permitir logout con petición get

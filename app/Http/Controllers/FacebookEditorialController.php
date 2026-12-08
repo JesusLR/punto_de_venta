@@ -79,6 +79,7 @@ class FacebookEditorialController extends Controller
         $day=FacebookEditorialDay::with('plan.slot')->findOrFail($id);
         abort_unless($day->mode==='auto' && $day->plan && $day->plan->slot,422,'Este día requiere preparar y publicar contenido manualmente.');
         if($day->destination==='reel') {
+            if(!FacebookPublicationSetting::whereKey(1)->value('enabled')) throw ValidationException::withMessages(['video'=>'Activa la publicación automática antes de generar un video.']);
             $slot=$calendar->apply($day->plan->slot,$day);
             $settings=app(\App\Services\FacebookTemplateRotation::class)->settings($slot);
             $settings->show_price=false;

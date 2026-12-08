@@ -28,6 +28,7 @@ class FacebookReelScheduler
             config('app.name'),HomepageSetting::getValue('contact_phone',''),HomepageSetting::getValue('wa_typebot_trigger','JOYERIA')]));
     }
     public function prepare(): int {
+        if(!FacebookPublicationSetting::whereKey(1)->value('enabled')) return 0;
         $local=Carbon::now('America/Mexico_City'); $count=0;
         // Include tomorrow to support slots just after midnight. Never replay missed occurrences.
         $days=FacebookEditorialDay::with('plan.slot')->whereDate('date','>=',$local->toDateString())->whereDate('date','<=',$local->copy()->addDay()->toDateString())
@@ -38,7 +39,8 @@ class FacebookReelScheduler
             if($due->lt($local->copy()->startOfMinute()) || $due->gt($local->copy()->addMinutes(10))) continue;
             $key='scheduled:'.$slot->id.':'.$day->date->toDateString().':'.$slot->time;
             $created=DB::transaction(function() use($day,$slot,$due,$key) {
-                FacebookPublicationSetting::whereKey(1)->lockForUpdate()->firstOrFail();
+                $global=FacebookPublicationSetting::whereKey(1)->lockForUpdate()->firstOrFail();
+                if(!$global->enabled) return false;
                 if(FacebookPublication::where('occurrence_key',$key)->exists()) return false;
                 $reason=$this->reason();
                 $settings=app(FacebookTemplateRotation::class)->settings($slot);

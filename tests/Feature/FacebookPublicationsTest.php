@@ -1450,6 +1450,7 @@ class FacebookPublicationsTest extends TestCase
 
     public function test_video_creation_is_private_background_only_and_requires_available_pieces()
     {
+        FacebookPublicationSetting::find(1)->update(['enabled'=>true]);
         $ids=[]; for($i=0;$i<3;$i++) $ids[]=$this->product(['descripcion'=>'Video '.$i])->id;
         $slot=FacebookPublicationSlot::first(); $slot->update(['rule'=>'manual','product_ids'=>$ids,'category_ids'=>[],'material_ids'=>[]]);
         $this->post(route('facebook.videos.store'),['slot_id'=>$slot->id,'count'=>3,'show_price'=>1])->assertRedirect();
@@ -1469,6 +1470,7 @@ class FacebookPublicationsTest extends TestCase
 
     public function test_video_renderer_rechecks_stock_and_command_does_not_repeat_completed_work()
     {
+        FacebookPublicationSetting::find(1)->update(['enabled'=>true]);
         $p=$this->product(); $photo=app(FacebookCatalog::class)->photo($p);
         $v=\App\FacebookVideo::create(['user_id'=>$this->admin->id,'directory'=>(string)\Illuminate\Support\Str::uuid(),'brand'=>'Prueba',
             'pieces'=>[['id'=>$p->id,'photo'=>$photo['name'],'hash'=>$photo['hash']]],'status'=>'pending']);
@@ -1481,6 +1483,51 @@ class FacebookPublicationsTest extends TestCase
         $this->artisan('facebook:videos',['--id'=>$v->id])->assertExitCode(0);
         $this->assertSame('ready',$v->fresh()->status);
         $this->artisan('facebook:videos',['--id'=>$v->id])->assertExitCode(0);
+        Http::assertNothingSent();
+    }
+
+    public function test_paused_automation_blocks_video_requests_and_keeps_pending_videos_without_rendering()
+    {
+        $v=\App\FacebookVideo::create(['user_id'=>$this->admin->id,'directory'=>(string)\Illuminate\Support\Str::uuid(),'brand'=>'Prueba','pieces'=>[],'status'=>'pending']);
+        $mock=\Mockery::mock(\App\Services\FacebookVideoRenderer::class);$mock->shouldNotReceive('render');
+        $this->app->instance(\App\Services\FacebookVideoRenderer::class,$mock);
+        $this->artisan('facebook:videos',['--id'=>$v->id])->assertExitCode(0);
+        $this->assertSame('pending',$v->fresh()->status);$this->assertNull($v->fresh()->started_at);
+        $this->postJson(route('facebook.videos.store'),['slot_id'=>1,'count'=>3])->assertStatus(422)->assertJsonValidationErrors('video');
+        $this->assertSame(0,app(\App\Services\FacebookReelScheduler::class)->prepare());
+        try { (new \App\Services\FacebookVideoRenderer)->render($v);$this->fail('No debe renderizar con automatización pausada'); }
+        catch(\App\Services\FacebookVideoPaused $e) {$this->assertFalse(is_dir($v->directoryPath()));}
+        Http::assertNothingSent();
+    }
+
+    public function test_home_whatsapp_status_uses_selected_session_without_exposing_credentials()
+    {
+        config(['cache.default'=>'array','services.openwa.url'=>'http://openwa.test/api','services.openwa.system_key'=>'fake-dashboard-secret','services.openwa.source_system'=>'punto_de_venta']);
+        $selected='11111111-1111-4111-8111-111111111111';$other='22222222-2222-4222-8222-222222222222';
+        \App\HomepageSetting::setValue('wa_session_id',$selected);
+        Http::swap(new \Illuminate\Http\Client\Factory);
+        Http::fake(['http://openwa.test/api/integrations/sessions'=>Http::response(['sourceSystem'=>'punto_de_venta','sessions'=>[
+            ['id'=>$selected,'name'=>'punto-de-venta--principal','sourceSystem'=>'punto_de_venta','status'=>'disconnected','engineLoaded'=>false],
+            ['id'=>$other,'name'=>'punto-de-venta--otra','sourceSystem'=>'punto_de_venta','status'=>'ready','engineLoaded'=>true],
+        ]])]);
+        $response=$this->getJson(route('home.whatsapp-status'))->assertOk()->assertJson(['state'=>'other','session'=>'principal','connected'=>1]);
+        $this->assertStringNotContainsString('fake-dashboard-secret',$response->getContent());
+        $this->assertStringNotContainsString($selected,$response->getContent());
+        $this->getJson(route('home.whatsapp-status'))->assertOk();Http::assertSentCount(1);
+        $u=User::create(['name'=>'Sin acceso','email'=>'home-channels@test.local','password'=>'test']);
+        $this->actingAs($u)->getJson(route('home.whatsapp-status'))->assertStatus(403);
+        $this->getJson(route('home.facebook-status'))->assertStatus(403);Http::assertSentCount(1);
+    }
+
+    public function test_home_facebook_summary_counts_only_confirmed_sends_today_without_contacting_meta()
+    {
+        foreach(['feed','story','reel'] as $i=>$format) FacebookPublication::create(['occurrence_key'=>'home-'.$i,'origin'=>'scheduled','status'=>'published',
+            'destination'=>$format,'published_at'=>now(),'page_id'=>'123456']);
+        FacebookPublication::create(['occurrence_key'=>'home-draft','origin'=>'manual','status'=>'draft','destination'=>'feed']);
+        FacebookPublication::create(['occurrence_key'=>'home-old','origin'=>'scheduled','status'=>'published','destination'=>'feed','published_at'=>now()->subDays(2)]);
+        $this->getJson(route('home.facebook-status'))->assertOk()->assertJson(['enabled'=>false,'active_slots'=>2,'today'=>['posts'=>1,'stories'=>1,'reels'=>1]])
+            ->assertJsonMissing(['page_token'=>'test-secret-do-not-persist']);
+        $html=view('home.channels')->render();$this->assertStringContainsString('data-home-channel="whatsapp"',$html);$this->assertStringContainsString('data-home-channel="facebook"',$html);
         Http::assertNothingSent();
     }
 

@@ -1,10 +1,13 @@
 <?php
 namespace App\Services;
-use App\{FacebookVideo,Producto};
+use App\{FacebookVideo,Producto,FacebookPublicationSetting};
 use Symfony\Component\Process\Process;
 
 class FacebookVideoRenderer
 {
+    private function ensureEnabled(): void {
+        if(!FacebookPublicationSetting::whereKey(1)->value('enabled')) throw new FacebookVideoPaused;
+    }
     public function binary(): string {
         $binary=config('facebook_videos.binary','ffmpeg');
         if(PHP_OS_FAMILY==='Windows' && $binary==='ffmpeg') {
@@ -25,12 +28,14 @@ class FacebookVideoRenderer
         return $sources;
     }
     public function render(FacebookVideo $video): void {
+        $this->ensureEnabled();
         $directory=$video->directoryPath();
         if(!is_dir($directory) && !mkdir($directory,0775,true) && !is_dir($directory)) throw new \RuntimeException('No se pudo crear el directorio del video.');
-        $slides=[];
+        $slides=[]; $process=null;
         try {
             $sources=$this->sources($video);
             foreach($video->pieces as $i=>$piece) {
+                $this->ensureEnabled();
                 $asset=app(FacebookStoryImage::class)->create($sources[$i],$piece['name'],'',$piece['material'],$piece['code']);
                 $source=storage_path('app/facebook-stories/'.$asset['story_asset']);
                 $path=$directory.'/slide-'.$i.'.jpg';
@@ -50,11 +55,20 @@ class FacebookVideoRenderer
                 $previous=$next;
             }
             array_push($args,'-filter_complex',implode(';',$filters),'-map','['.$previous.']','-an','-c:v','libx264','-preset','veryfast','-crf','23','-threads','2','-g','50','-keyint_min','50','-sc_threshold','0','-pix_fmt','yuv420p','-movflags','+faststart',$directory.'/render.mp4');
-            $process=new Process($args); $process->setTimeout(600); $process->disableOutput(); $process->mustRun();
+            $this->ensureEnabled();
+            $process=new Process($args); $process->setTimeout(600); $process->disableOutput(); $process->start();
+            while($process->isRunning()) {
+                $this->ensureEnabled();
+                $process->checkTimeout();
+                usleep(1000000);
+            }
+            if(!$process->isSuccessful()) throw new \Symfony\Component\Process\Exception\ProcessFailedException($process);
+            $this->ensureEnabled();
             $this->sources($video);
             if(!is_file($directory.'/render.mp4') || filesize($directory.'/render.mp4')<1000) throw new \RuntimeException('El video no se generó correctamente.');
             rename($directory.'/render.mp4',$directory.'/video.mp4');
         } finally {
+            if($process && $process->isRunning()) $process->stop(1);
             foreach($slides as $slide) @unlink($slide);
             @unlink($directory.'/render.mp4');
         }

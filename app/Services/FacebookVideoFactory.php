@@ -5,6 +5,7 @@ use Illuminate\Support\Str;
 class FacebookVideoFactory
 {
     public function create(array $items,FacebookPublicationSetting $settings,int $userId,array $attributes=[]): FacebookVideo {
+        if(!FacebookPublicationSetting::whereKey(1)->value('enabled')) throw \Illuminate\Validation\ValidationException::withMessages(['video'=>'Activa la publicación automática antes de generar un video.']);
         $pieces=[]; $catalog=app(FacebookCatalog::class);
         foreach($items as $item) {
             $p=Producto::with(['Categorias','Materiales','imagenesAdicionales'])->findOrFail($item['product_id']);

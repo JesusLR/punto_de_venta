@@ -15,6 +15,7 @@ class FacebookVideoController extends Controller
     }
     public function store(Request $request,FacebookCatalog $catalog) {
         $data=$request->validate(['slot_id'=>'required|integer|exists:facebook_publication_slots,id','count'=>'required|integer|min:3|max:6']);
+        if(!FacebookPublicationSetting::whereKey(1)->value('enabled')) throw ValidationException::withMessages(['video'=>'Activa la publicación automática antes de generar un video.']);
         if(!app(FacebookStoryImage::class)->available()) throw ValidationException::withMessages(['count'=>'Se requiere GD con soporte de fuentes para generar videos.']);
         if(FacebookVideo::where('user_id',$request->user()->id)->whereIn('status',['pending','rendering'])->exists())
             throw ValidationException::withMessages(['count'=>'Espera a que termine tu video pendiente antes de generar otro.']);

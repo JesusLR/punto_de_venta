@@ -74,9 +74,9 @@ class OpenWaService
         }
     }
 
-    public function getSessions(): Response
+    public function getSessions(int $timeout = 45): Response
     {
-        $response = $this->request('GET');
+        $response = $this->request('GET', '', [], null, $timeout);
         $data = $response->json();
         if (($data['sourceSystem'] ?? null) !== config('services.openwa.source_system') || !is_array($data['sessions'] ?? null)) {
             throw new OpenWaException('La conexión de WhatsApp no corresponde a punto_de_venta.', 403);

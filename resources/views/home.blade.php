@@ -127,6 +127,8 @@
         </a>
     </div>
 
+    @include('home.channels')
+
     <!-- Gold Price Widget Card -->
     <div class="card border-0 mb-4 shadow-sm" style="border-radius: 16px; overflow: hidden; background: white;">
             <div class="workspace-gold-header">

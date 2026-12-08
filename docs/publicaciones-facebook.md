@@ -1,5 +1,7 @@
 # Publicaciones de Facebook
 
+**Pausa general:** si Publicación automática está pausada, no se generan videos manuales ni automáticos, tampoco con `php artisan facebook:videos --id=ID`. Los pendientes permanecen en espera. Si se pausa durante una generación, se detiene FFmpeg y se devuelve el video a pendiente. Los archivos ya terminados se conservan. Para generar vistas previas de video también hay que activar el control general.
+
 ## Reels automáticos en el calendario
 
 En **Calendario de 4 semanas → Videos de los martes**, selecciona **Generar y publicar como reel automáticamente**, elige de 3 a 6 piezas y guarda. Esta opción requiere los permisos existentes `manage_facebook` y `publish_facebook`. Aplica a los martes de hoy en adelante del calendario seleccionado. Los demás días y los otros horarios conservan su funcionamiento. La migración agrega la opción inicialmente desactivada y no cambia ni activa calendarios existentes.
