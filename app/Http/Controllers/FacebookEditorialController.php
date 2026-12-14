@@ -74,6 +74,26 @@ class FacebookEditorialController extends Controller
         });
         return back()->with('mensaje',$data['automatic_videos']?'Videos automáticos configurados para los martes. Se enviarán si el calendario, el horario y la automatización general están activos.':'Videos de los martes en preparación manual.');
     }
+    public function format(int $id,Request $request) {
+        abort_unless($request->user()->hasPermission('publish_facebook'),403);
+        $data=$request->validate(['destination'=>'required|in:feed,reel']);
+        DB::transaction(function() use($id,$data,$request) {
+            FacebookPublicationSetting::whereKey(1)->lockForUpdate()->firstOrFail();
+            $day=FacebookEditorialDay::with('plan.slot')->findOrFail($id);
+            if($day->mode==='auto' && $day->destination===$data['destination']) return;
+            $due=Carbon::parse($day->date->toDateString().' '.$day->plan->slot->time,'America/Mexico_City');
+            if($due->lte(Carbon::now('America/Mexico_City'))) throw ValidationException::withMessages(['destination'=>'El horario de este día ya pasó. Cambia el formato de un día futuro.']);
+            app(FacebookEditorialCalendar::class)->invalidatePending($day);
+            $attributes=['mode'=>'auto','destination'=>$data['destination'],
+                'rule'=>($day->destination==='reel' || !$day->rule)?$day->plan->slot->rule:$day->rule,
+                'video_user_id'=>$data['destination']==='reel'?$request->user()->id:null,
+                'completed_at'=>null,'completed_by'=>null];
+            if(in_array($day->title,['Video corto de una pieza','Reel automático del catálogo','Reel del catálogo','Publicación del catálogo'],true))
+                $attributes['title']=$data['destination']==='reel'?'Reel del catálogo':'Publicación del catálogo';
+            $day->update($attributes);
+        });
+        return back()->with('mensaje','Formato actualizado: '.($data['destination']==='reel'?'reel.':'publicación con imágenes.'));
+    }
     public function preview(int $id,Request $request,FacebookEditorialCalendar $calendar,FacebookPublisher $publisher)
     {
         $day=FacebookEditorialDay::with('plan.slot')->findOrFail($id);

@@ -13,8 +13,8 @@ class FacebookReelScheduler
     }
     private function daySlot(FacebookEditorialDay $day) {
         $plan=$day->plan; $slot=$plan ? $plan->slot : null;
-        if(!$slot || !$plan->enabled || !$plan->automatic_videos || !$slot->enabled || $day->date->dayOfWeekIso!==2 || $day->mode!=='auto' || $day->destination!=='reel') return null;
-        $user=User::find($plan->video_user_id);
+        if(!$slot || !$plan->enabled || (!$plan->automatic_videos && !$day->video_user_id) || !$slot->enabled || $day->mode!=='auto' || $day->destination!=='reel') return null;
+        $user=User::find($day->video_user_id ?: $plan->video_user_id);
         if(!$user || !$user->hasPermission('manage_facebook') || !$user->hasPermission('publish_facebook')) return null;
         $copy=app(FacebookEditorialCalendar::class)->apply($slot,$day);
         $copy->product_count=max(3,min(6,(int)$plan->video_count));
@@ -50,7 +50,7 @@ class FacebookReelScheduler
                 $items=$snapshot['items'] ?? []; unset($snapshot['items']);
                 if($snapshot) $snapshot['caption']=app(FacebookVideoText::class)->caption($items,$settings->post_template);
                 $row=FacebookPublication::create(array_merge($snapshot ?: [],[
-                    'occurrence_key'=>$key,'slot_id'=>$slot->id,'editorial_day_id'=>$day->id,'user_id'=>$day->plan->video_user_id,
+                    'occurrence_key'=>$key,'slot_id'=>$slot->id,'editorial_day_id'=>$day->id,'user_id'=>$day->video_user_id ?: $day->plan->video_user_id,
                     'origin'=>'scheduled','status'=>$snapshot?'preparing':'skipped','destination'=>'reel','requested_destination'=>'reel',
                     'page_id'=>(string)config('facebook_publications.page_id'),'reason'=>$snapshot?'Generando el video antes del horario.':($reason ?: 'No hay piezas elegibles para el reel.'),
                     'snapshot_template'=>$settings->template,'snapshot_post_template'=>$settings->post_template,
@@ -58,7 +58,7 @@ class FacebookReelScheduler
                 foreach($items as $item) $row->items()->create(collect($item)->only(['product_id','product_name','caption','photo','fingerprint'])->all());
                 if(!$snapshot) return true;
                 try {
-                    app(FacebookVideoFactory::class)->create($items,$settings,(int)$day->plan->video_user_id,[
+                    app(FacebookVideoFactory::class)->create($items,$settings,(int)($day->video_user_id ?: $day->plan->video_user_id),[
                         'publication_id'=>$row->id,'selection_slot_id'=>$slot->id,'scheduled_for'=>$due->copy()->setTimezone(config('app.timezone')),'context_hash'=>$this->context($slot,$settings)]);
                 } catch(\Throwable $e) { $row->update(['status'=>'skipped','reason'=>'Cambió una pieza al preparar el reel. Sin envío ni reintento automático.']); }
                 return true;

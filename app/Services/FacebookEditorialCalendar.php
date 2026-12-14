@@ -57,7 +57,7 @@ class FacebookEditorialCalendar
 
     public function apply(FacebookPublicationSlot $slot, FacebookEditorialDay $day): FacebookPublicationSlot
     {
-        $copy=clone $slot;$copy->rule=$day->rule;$copy->destination=$day->destination;
+        $copy=clone $slot;$copy->rule=$day->rule ?: $slot->rule;$copy->destination=$day->destination;
         $copy->editorial_day_id=$day->id;
         // Resolve old single-category slots before overriding their selection rule.
         $copy->category_ids=$slot->categoryIds();
@@ -67,6 +67,17 @@ class FacebookEditorialCalendar
             if($copy->rule==='manual') $copy->product_ids=array_slice($copy->productIds(),0,$copy->product_count);
         }
         return $copy;
+    }
+
+    public function invalidatePending(FacebookEditorialDay $day): void {
+        $slot=$day->plan->slot;if(!$slot) return;
+        $prefix='scheduled:'.$slot->id.':'.$day->date->toDateString().':';
+        $rows=\App\FacebookPublication::where('editorial_day_id',$day->id)->where('origin','scheduled')->where('status','preparing')->whereNull('attempted_at')->lockForUpdate()->get();
+        foreach($rows as $row) {
+            $row->update(['occurrence_key'=>'changed:'.$row->id.':'.\Illuminate\Support\Str::uuid(),'status'=>'skipped','reason'=>'La programación de este día fue modificada antes del envío.']);
+            \App\FacebookVideo::where('publication_id',$row->id)->where('status','pending')->update(['status'=>'failed','error'=>'El día del calendario cambió. Se preparará otro video con la nueva configuración.']);
+        }
+        DB::table('facebook_selection_overrides')->where('occurrence_key','like',$prefix.'%')->delete();
     }
 
     public function settings(FacebookPublicationSlot $slot, FacebookPublicationSetting $settings): FacebookPublicationSetting

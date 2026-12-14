@@ -65,6 +65,8 @@ class FacebookPublicationsTest extends TestCase
         (new \AddFacebookSelectionReplacements)->up();
         require_once database_path('migrations/2026_12_08_000002_track_facebook_replacement_history.php');
         (new \TrackFacebookReplacementHistory)->up();
+        require_once database_path('migrations/2026_12_10_000001_customize_facebook_calendar_days.php');
+        (new \CustomizeFacebookCalendarDays)->up();
         // Existing tests also cover compatibility with the earlier single-template format.
         FacebookPublicationSetting::find(1)->update(['post_template'=>null]);
         $this->admin = User::create(['name' => 'Admin', 'email' => 'admin@test.local', 'password' => 'test']);
@@ -152,6 +154,37 @@ class FacebookPublicationsTest extends TestCase
         Http::assertNothingSent();
     }
 
+    public function test_day_format_switches_between_reel_and_normal_images_at_the_original_slot_time()
+    {
+        Carbon::setTestNow(Carbon::parse('2026-12-10 15:40:00','UTC'));
+        for($i=0;$i<3;$i++) $p=$this->product();
+        $this->firstPublished($p);config(['facebook_publications.allow_live'=>true]);FacebookPublicationSetting::find(1)->update(['enabled'=>true]);
+        $plan=app(\App\Services\FacebookEditorialCalendar::class)->create(FacebookPublicationSlot::find(1),Carbon::parse('2026-12-07','America/Mexico_City'));
+        $plan->update(['enabled'=>true,'video_count'=>3]);$day=$plan->days()->whereDate('date','2026-12-10')->first();
+        $this->post(route('facebook.calendar.format',$day->id),['destination'=>'reel'])->assertSessionHasNoErrors();
+        Carbon::setTestNow(Carbon::parse('2026-12-10 15:50:00','UTC'));
+        $this->assertSame(1,app(\App\Services\FacebookReelScheduler::class)->prepare());
+        $v=\App\FacebookVideo::firstOrFail();$this->assertSame('10:00',$v->scheduled_for->timezone('America/Mexico_City')->format('H:i'));
+        $this->post(route('facebook.calendar.format',$day->id),['destination'=>'feed'])->assertSessionHasNoErrors();
+        $this->assertSame('skipped',$v->publication->fresh()->status);
+        Carbon::setTestNow(Carbon::parse('2026-12-10 16:00:00','UTC'));$this->live();
+        $this->assertSame(1,app(FacebookPublisher::class)->dispatch());$this->assertSame(0,app(FacebookPublisher::class)->dispatch());
+        $this->assertSame('published',FacebookPublication::where('occurrence_key','scheduled:1:2026-12-10:10:00')->first()->status);
+        $this->assertSame(28,$plan->days()->count());
+    }
+
+    public function test_day_format_is_limited_to_two_options_and_preserves_the_original_calendar_controls()
+    {
+        Carbon::setTestNow(Carbon::parse('2026-12-10 15:00:00','UTC'));
+        $plan=app(\App\Services\FacebookEditorialCalendar::class)->create(FacebookPublicationSlot::find(1),Carbon::parse('2026-12-07','America/Mexico_City'));
+        $day=$plan->days()->whereDate('date','2026-12-10')->first();
+        $this->get(route('facebook.calendar'))->assertOk()->assertSee('Qué publicar este día')->assertDontSee('Hora general del calendario')->assertDontSee('Hora personalizada');
+        $this->postJson(route('facebook.calendar.format',$day->id),['destination'=>'both'])->assertStatus(422);
+        $u=User::create(['name'=>'Sin permiso','email'=>'format-no@test.local','password'=>'test']);
+        $this->actingAs($u)->postJson(route('facebook.calendar.format',$day->id),['destination'=>'reel'])->assertStatus(403);
+        Http::assertNothingSent();
+    }
+
     public function test_active_calendar_dispatches_catalog_days_once_and_keeps_manual_days_as_tasks()
     {
         Carbon::setTestNow(Carbon::parse('2026-12-07 16:00:00','UTC'));
@@ -167,7 +200,7 @@ class FacebookPublicationsTest extends TestCase
         Http::assertSentCount(2);
         Carbon::setTestNow(Carbon::parse('2026-12-08 16:00:00','UTC'));
         $this->assertSame(0,app(FacebookPublisher::class)->dispatch());Http::assertSentCount(2);
-        $this->assertStringContainsString('Video corto',implode(' ',app(\App\Services\FacebookAutomationReport::class)->alerts()));
+        $this->assertSame([],app(\App\Services\FacebookAutomationReport::class)->alerts());
         $outside=$calendar->scheduledSlot(FacebookPublicationSlot::find(1),Carbon::parse('2027-01-04','America/Mexico_City'));
         $this->assertNull($outside->editorial_day_id);
         $this->assertTrue($outside->enabled);

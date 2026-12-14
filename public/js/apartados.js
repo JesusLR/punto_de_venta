@@ -11,6 +11,12 @@ $(document).ready(function () {
     $('#cEstadoApartado').select2({
         width: '100%',
     });
+    $('#modalProductos').on('shown.bs.modal.apartadosSelect2', function () {
+        inicializarSelectProductoApartado();
+    }).on('hide.bs.modal.apartadosSelect2', function () {
+        var select = $(this).find('#id_producto_apartado');
+        if (select.data('select2')) select.select2('close');
+    });
 
     $("#gridApartados").bootstrapTable({
         url: "/gridApartados/gridApartados",
@@ -427,15 +433,23 @@ function editarFechaAbono(idAbono, idApartado, fechaActual) {
     });
 }
 
+function inicializarSelectProductoApartado() {
+    var modal = $('#modalProductos');
+    var select = modal.find('#id_producto_apartado');
+    if (!select.length || select.data('select2')) return;
+    select.select2({width: '100%', dropdownParent: modal, language: 'es'});
+}
+
 function verProductosApartado(id) {
     $.ajax({
         url: "/apartados/ver-productos/" + id,
         type: "get",
         success: function (html) {
+            var previous = $('#productosBody').find('#id_producto_apartado');
+            if (previous.data('select2')) previous.select2('destroy');
             $("#productosBody").html(html);
-            $('#id_producto_apartado').select2({
-                width: '100%',
-            });
+            // Refreshing products in an already open modal does not fire shown.bs.modal.
+            if ($('#modalProductos').hasClass('show')) inicializarSelectProductoApartado();
             $("#modalProductos").modal("show");
         },
         error: function () {

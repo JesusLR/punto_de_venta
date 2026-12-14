@@ -1,5 +1,11 @@
 # Publicaciones de Facebook
 
+## Formato de cada día del calendario
+
+En cada tarjeta del calendario aparece **Qué publicar este día**, con solo dos opciones: **Reel** o **Publicación con imágenes**. Pulsa **Guardar formato** para programar ese día con la opción elegida. Conserva la hora, filtros y cantidad del horario asociado; los videos usan la cantidad ya configurada del calendario (de tres a seis piezas). No se agregan controles de hora ni se crea otro calendario. Se requiere el permiso de publicar y que el horario de ese día aún no haya pasado.
+
+El formato puede elegirse cualquier día, sin limitar los reels a los martes. Una preparación pendiente se invalida al cambiar de formato para que no bloquee la nueva selección. El historial de envíos ya realizados se conserva. La migración `2026_12_10_000001_customize_facebook_calendar_days.php` guarda el responsable de los reels elegidos por día; al desplegar aplica `php artisan migrate --force` y limpia las vistas.
+
 ## Sustituir piezas y mejorar las descripciones de videos
 
 Cada secuencia de **Cambiar piezas seleccionadas** conserva las piezas ya mostradas, incluidas las descartadas en cambios anteriores. No vuelven a proponerse mientras continúes esa selección. Las versiones de un video comparten el historial, incluso al volver a una versión anterior. Si no quedan suficientes alternativas nuevas dentro de los filtros, la operación no cambia la selección actual ni recupera piezas descartadas. Se requiere la migración aditiva `2026_12_08_000002_track_facebook_replacement_history.php` (`php artisan migrate --force` al desplegar).

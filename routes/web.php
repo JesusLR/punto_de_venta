@@ -51,6 +51,7 @@ Auth::routes([
                 Route::post('/facebook/publicaciones/calendario/{id}/estado', 'FacebookEditorialController@state')->name('facebook.calendar.state');
                 Route::post('/facebook/publicaciones/calendario/{id}/videos', 'FacebookEditorialController@videos')->name('facebook.calendar.videos');
                 Route::post('/facebook/publicaciones/calendario/dias/{id}', 'FacebookEditorialController@updateDay')->name('facebook.calendar.day');
+                Route::post('/facebook/publicaciones/calendario/dias/{id}/formato', 'FacebookEditorialController@format')->name('facebook.calendar.format');
                 Route::post('/facebook/publicaciones/calendario/dias/{id}/preview', 'FacebookEditorialController@preview')->name('facebook.calendar.preview');
                 Route::get('/facebook/publicaciones/historial', 'FacebookPublicationController@history')->name('facebook.history');
                 Route::get('/facebook/publicaciones/plantillas', 'FacebookMessageTemplateController@index')->name('facebook.templates.index');
